@@ -43,7 +43,7 @@ mod Yog.Pathfinding.Dijkstra
   ## `settled` holds the final distances. `heap` holds candidate labels, some
   ## of which are stale — a node can be pushed more than once, and the first
   ## pop of a node is the one that settles it.
-  fn loop(g: Graph, heap: Heap, settled: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
+  local fn loop(g: Graph, heap: Heap, settled: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
     None() ->
       settled
     Some(%[d, u, rest]) ->
@@ -57,7 +57,7 @@ mod Yog.Pathfinding.Dijkstra
   ##
   ## Structural on the neighbor list, so this one certifies.
   @total true
-  fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
+  local fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
 
   ## Fold the `(neighbor, weight)` entries into the heap.
   @total true

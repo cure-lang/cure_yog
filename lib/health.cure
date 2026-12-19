@@ -41,12 +41,12 @@ mod Yog.Health
   fn eccentricity(g: Graph) -> Map(Int, Int) = ecc_all(Std.Map.keys(g.nodes), g, no_int_map())
 
   ## Compute the eccentricity of each node in turn.
-  fn ecc_all(ids: List(Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+  local fn ecc_all(ids: List(Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
     []          -> acc
     [id | rest] -> ecc_all(rest, g, Std.Map.put(acc, id, ecc_of(g, id)))
 
   ## The eccentricity of one node: the maximum distance it reaches.
-  fn ecc_of(g: Graph, id: Int) -> Int = max_value(Std.Map.values(unweighted_distances(g, id)), 0)
+  local fn ecc_of(g: Graph, id: Int) -> Int = max_value(Std.Map.values(unweighted_distances(g, id)), 0)
 
   ## The largest value in `vs`, starting from `acc`.
   @total true
@@ -91,7 +91,7 @@ mod Yog.Health
       false -> Some(total * 1000 / pairs)
 
   ## The sum of all shortest-path distances from every source.
-  fn total_distance(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
+  local fn total_distance(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
     []          -> acc
     [id | rest] -> total_distance(rest, g, acc + sum_distances(unweighted_distances(g, id)))
 
@@ -110,12 +110,12 @@ mod Yog.Health
 
   ## The number of reachable ordered pairs, counting each source's reachable
   ## set minus itself.
-  fn pair_count(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
+  local fn pair_count(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
     []          -> acc
     [id | rest] -> pair_count(rest, g, acc + reachable_others(g, id))
 
   ## How many nodes `id` reaches, not counting itself.
-  fn reachable_others(g: Graph, id: Int) -> Int =
+  local fn reachable_others(g: Graph, id: Int) -> Int =
     let n = Std.Map.size(unweighted_distances(g, id))
     match n == 0
       true  -> 0
@@ -133,7 +133,7 @@ mod Yog.Health
       false -> inv / pairs
 
   ## The sum of `1000 / distance` over every reachable pair.
-  fn inverse_total(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
+  local fn inverse_total(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
     []          -> acc
     [id | rest] -> inverse_total(rest, g, acc + inverse_sum(unweighted_distances(g, id)))
 
@@ -170,7 +170,7 @@ mod Yog.Health
   fn assortativity(g: Graph) -> Int = assort_edges(g, undirected_edges(g))
 
   ## Compute the correlation from the undirected edge list.
-  fn assort_edges(g: Graph, es: List(Tuple(Int, Int, Int))) -> Int = match Std.List.length(es) == 0
+  local fn assort_edges(g: Graph, es: List(Tuple(Int, Int, Int))) -> Int = match Std.List.length(es) == 0
     true  -> 0
     false -> assort_scale(assort_sums(g, es), Std.List.length(es))
 
@@ -230,7 +230,7 @@ mod Yog.Health
     false -> isqrt_iter(n, (guess + n / guess) / 2)
 
   ## The undirected edge set: each edge counted once, `from < to`.
-  fn undirected_edges(g: Graph) -> List(Tuple(Int, Int, Int)) = keep_ordered(edges(g), [])
+  local fn undirected_edges(g: Graph) -> List(Tuple(Int, Int, Int)) = keep_ordered(edges(g), [])
 
   ## Walk the edge list, keeping those with `from < to`.
   @total true

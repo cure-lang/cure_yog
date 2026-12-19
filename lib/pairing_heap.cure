@@ -164,7 +164,7 @@ mod Yog.PairingHeap
   ## not structurally decreasing and this function cannot carry `@total true`.
   ## It is a runtime-only function, which is exactly the case the compiler
   ## note describes: only compile-time computation requires totality.
-  fn drain_from(h: Heap) -> List(Tuple(Int, Int)) = match h
+  local fn drain_from(h: Heap) -> List(Tuple(Int, Int)) = match h
     Empty()              -> []
     Node(k, v, children) -> [%[k, v] | drain_from(merge_pairs(children))]
 

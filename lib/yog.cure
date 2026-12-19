@@ -1,0 +1,41 @@
+mod Yog
+  ###
+  Top-level entry point for `yog_cure`, a Cure port of the `yog_ex` graph
+  algorithm library.
+
+  Re-exports the most common graph constructors and entry-point operations so
+  callers can `use Yog` for quick graph building while reaching specialized
+  algorithms in `Yog.Traversal`, `Yog.Pathfinding`, `Yog.Connectivity`,
+  `Yog.Centrality`, `Yog.DAG`, `Yog.Operation`, `Yog.Transform`, `Yog.Property`,
+  `Yog.Health`, `Yog.Generator`, `Yog.Render`, and `Yog.IO`.
+  ###
+
+  use Yog.Graph
+
+  ## Create a new empty directed graph.
+  @total true
+  fn new_directed() -> Graph = directed()
+
+  ## Create a new empty undirected graph.
+  @total true
+  fn new_undirected() -> Graph = undirected()
+
+  ## Add a node with id `id` and data `data`.
+  @total true
+  fn put_node(g: Graph, id: Int, data: Int) -> Graph = add_node(g, id, data)
+
+  ## Add an edge from `from` to `to` with weight `w`.
+  @total true
+  fn put_edge(g: Graph, from: Int, to: Int, w: Int) -> Graph = add_edge(g, from, to, w)
+
+  ## Reverse every edge in O(1).
+  @total true
+  fn reverse_edges(g: Graph) -> Graph = transpose(g)
+
+  ## Number of nodes in `g`.
+  @total true
+  fn order(g: Graph) -> Int = node_count(g)
+
+  ## Number of stored edges in `g`.
+  @total true
+  fn size(g: Graph) -> Int = edge_count(g)

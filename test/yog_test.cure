@@ -1,0 +1,19 @@
+mod YogTest
+  ###
+  Tests for the top-level `Yog` facade module.
+  ###
+
+  use Std.Test
+  use Yog
+
+  fn test_directed_facade() -> Unit =
+    let g = new_directed() |> put_node(0, 0) |> put_node(1, 1) |> put_edge(0, 1, 5)
+    Std.Test.assert_eq(order(g), 2)
+
+  fn test_undirected_facade() -> Unit =
+    let g = new_undirected() |> put_node(0, 0) |> put_node(1, 1) |> put_edge(0, 1, 5)
+    Std.Test.assert_eq(size(g), 2)
+
+  fn test_reverse_edges_preserves_order() -> Unit =
+    let g = new_directed() |> put_node(0, 0) |> put_node(1, 1) |> put_edge(0, 1, 5) |> reverse_edges
+    Std.Test.assert_eq(order(g), 2)

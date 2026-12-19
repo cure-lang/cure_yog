@@ -158,12 +158,12 @@ mod Yog.DAG
   ## `ready` is passed to `gen_step` as a parameter rather than bound with
   ## `let`: it is used four times, and a `let` binding would be substituted
   ## (and re-evaluated) at every use.
-  fn gen_loop(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match remaining
+  local fn gen_loop(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match remaining
     [] -> Std.List.reverse(acc)
     _  -> gen_step(g, remaining, gen_ready(g, remaining, placed), placed, acc)
 
   ## One generation round, with `ready` already computed.
-  fn gen_step(g: Graph, remaining: List(Int), ready: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(ready) == 0
+  local fn gen_step(g: Graph, remaining: List(Int), ready: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(ready) == 0
     true  -> Std.List.reverse(acc)
     false -> gen_loop(g, drop_ids(remaining, ready), mark_all(ready, placed), [ready | acc])
 
@@ -222,7 +222,7 @@ mod Yog.DAG
   fn ancestors(g: Graph, id: Int) -> List(Int) = reach_back(Std.Map.keys(g.nodes), g, id, no_bool_map(), [])
 
   ## Walk backwards from `id` over predecessor edges.
-  fn reach_back(ids: List(Int), g: Graph, id: Int, seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match ids
+  local fn reach_back(ids: List(Int), g: Graph, id: Int, seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match ids
     [] ->
       Std.List.reverse(acc)
     [v | rest] ->
@@ -235,7 +235,7 @@ mod Yog.DAG
             false -> reach_back(rest, g, id, seen, acc)
 
   ## `true` when `from` can reach `to` in `g`.
-  fn reaches(g: Graph, from: Int, to: Int) -> Bool = match from == to
+  local fn reaches(g: Graph, from: Int, to: Int) -> Bool = match from == to
     true  -> true
     false -> in_list(bfs(g, from), to)
 

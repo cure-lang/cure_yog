@@ -36,7 +36,7 @@ mod Yog.Traversal
   fn bfs(g: Graph, source: Int) -> List(Int) = bfs_loop(g, [source], seen_with(source), [])
 
   ## The BFS loop: pop the front of the frontier, enqueue its unseen neighbors.
-  fn bfs_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match frontier
+  local fn bfs_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match frontier
     [] ->
       Std.List.reverse(acc)
     [u | rest] ->
@@ -45,7 +45,7 @@ mod Yog.Traversal
 
   ## The neighbors of `u` that are not yet in `seen`.
   @total true
-  fn unseen_neighbors(g: Graph, u: Int, seen: Map(Int, Bool)) -> List(Int) = keep_unseen(Std.Map.keys(neighbors(g, u)), seen, [])
+  local fn unseen_neighbors(g: Graph, u: Int, seen: Map(Int, Bool)) -> List(Int) = keep_unseen(Std.Map.keys(neighbors(g, u)), seen, [])
 
   ## Walk the neighbor ids, keeping those not yet seen.
   @total true
@@ -84,7 +84,7 @@ mod Yog.Traversal
   ##
   ## The neighbors are pushed in reverse so the first one is visited first,
   ## which makes the order match the intuitive "follow the first edge" walk.
-  fn dfs_loop(g: Graph, stack: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match stack
+  local fn dfs_loop(g: Graph, stack: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match stack
     [] ->
       Std.List.reverse(acc)
     [u | rest] ->
@@ -110,12 +110,12 @@ mod Yog.Traversal
   ## closure captures is re-evaluated at each use. Here that made
   ## `drop_ready`'s closure see a stale `ready` and drop the wrong nodes —
   ## the sort silently lost a node. A function parameter is bound once.
-  fn kahn(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> Option(List(Int)) = match remaining
+  local fn kahn(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> Option(List(Int)) = match remaining
     [] -> Some(Std.List.reverse(acc))
     _  -> kahn_step(g, remaining, ready_nodes(g, remaining, placed), placed, acc)
 
   ## One Kahn round, with `ready` already computed and bound as a parameter.
-  fn kahn_step(g: Graph, remaining: List(Int), ready: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> Option(List(Int)) = match ready
+  local fn kahn_step(g: Graph, remaining: List(Int), ready: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> Option(List(Int)) = match ready
     [] ->
       None()
     _ ->
@@ -123,7 +123,7 @@ mod Yog.Traversal
 
   ## The nodes in `remaining` whose in-neighbors are all in `placed`.
   @total true
-  fn ready_nodes(g: Graph, remaining: List(Int), placed: Map(Int, Bool)) -> List(Int) = keep_ready(g, remaining, placed, [])
+  local fn ready_nodes(g: Graph, remaining: List(Int), placed: Map(Int, Bool)) -> List(Int) = keep_ready(g, remaining, placed, [])
 
   ## Walk `remaining`, keeping the nodes whose predecessors are all placed.
   @total true

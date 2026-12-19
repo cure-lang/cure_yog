@@ -37,7 +37,7 @@ mod Yog.IO
 
   ## One `id label` line per node.
   @total true
-  fn tgf_nodes(ids: List(Int)) -> String = match ids
+  local fn tgf_nodes(ids: List(Int)) -> String = match ids
     [] ->
       ""
     [id | rest] ->
@@ -45,13 +45,13 @@ mod Yog.IO
 
   ## One `from to` line per edge.
   @total true
-  fn tgf_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+  local fn tgf_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
     []         -> ""
     [e | rest] -> Std.String.concat(tgf_edge(e), tgf_edges(rest))
 
   ## One TGF edge line.
   @total true
-  fn tgf_edge(e: Tuple(Int, Int, Int)) -> String = match e
+  local fn tgf_edge(e: Tuple(Int, Int, Int)) -> String = match e
     %[a, b, _w] ->
       Std.String.concat(Std.String.from_int(a), Std.String.concat(" ", Std.String.concat(Std.String.from_int(b), "\n")))
 
@@ -61,7 +61,7 @@ mod Yog.IO
   fn from_tgf(text: String) -> Result(Graph, String) = tgf_walk(Std.String.lines(text), directed(), false)
 
   ## Walk the lines, switching to edge mode at `#`.
-  fn tgf_walk(lines: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = match lines
+  local fn tgf_walk(lines: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = match lines
     [] ->
       Ok(g)
     [line | rest] ->
@@ -71,33 +71,33 @@ mod Yog.IO
         trimmed -> tgf_line(trimmed, rest, g, in_edges)
 
   ## Handle one non-blank line.
-  fn tgf_line(line: String, rest: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = match in_edges
+  local fn tgf_line(line: String, rest: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = match in_edges
     true  -> tgf_parse_edge(line, rest, g)
     false -> tgf_parse_node(line, rest, g)
 
   ## Parse a node line: `id [label]`.
-  fn tgf_parse_node(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, " ")
+  local fn tgf_parse_node(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, " ")
     None       -> tgf_parse_node_id(line, rest, g)
     Some(pair) -> tgf_parse_node_pair(pair, rest, g)
 
   ## A node line with no space — the whole line is the id.
-  fn tgf_parse_node_id(line: String, rest: List(String), g: Graph) -> Result(Graph, String) =
+  local fn tgf_parse_node_id(line: String, rest: List(String), g: Graph) -> Result(Graph, String) =
     let n = Std.String.to_int(line)
     tgf_walk(rest, add_node(g, n, n), false)
 
   ## A node line with a space — the first token is the id.
-  fn tgf_parse_node_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
+  local fn tgf_parse_node_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
     %[id_text, _label] ->
       let n = Std.String.to_int(id_text)
       tgf_walk(rest, add_node(g, n, n), false)
 
   ## Parse an edge line: `from to`.
-  fn tgf_parse_edge(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, " ")
+  local fn tgf_parse_edge(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, " ")
     None       -> Error(Std.String.concat("malformed edge line: ", line))
     Some(pair) -> tgf_edge_pair(pair, rest, g)
 
   ## Parse the `from to` pair.
-  fn tgf_edge_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
+  local fn tgf_edge_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
     %[from_text, to_text] ->
       let a = Std.String.to_int(from_text)
       let b = Std.String.to_int(to_text)
@@ -110,17 +110,17 @@ mod Yog.IO
 
   ## One line per node.
   @total true
-  fn adj_lines(ids: List(Int), g: Graph) -> String = match ids
+  local fn adj_lines(ids: List(Int), g: Graph) -> String = match ids
     []          -> ""
     [id | rest] -> Std.String.concat(adj_line(id, g), adj_lines(rest, g))
 
   ## One node's line: `0: 1 2`.
   @total true
-  fn adj_line(id: Int, g: Graph) -> String = Std.String.concat(Std.String.from_int(id), Std.String.concat(": ", Std.String.concat(adj_nbrs(Std.Map.keys(neighbors(g, id))), "\n")))
+  local fn adj_line(id: Int, g: Graph) -> String = Std.String.concat(Std.String.from_int(id), Std.String.concat(": ", Std.String.concat(adj_nbrs(Std.Map.keys(neighbors(g, id))), "\n")))
 
   ## The neighbour ids, space-separated.
   @total true
-  fn adj_nbrs(ids: List(Int)) -> String = match ids
+  local fn adj_nbrs(ids: List(Int)) -> String = match ids
     []          -> ""
     [id | rest] -> Std.String.concat(Std.String.from_int(id), Std.String.concat(" ", adj_nbrs(rest)))
 
@@ -128,7 +128,7 @@ mod Yog.IO
   fn from_adjacency_list(text: String) -> Result(Graph, String) = adj_parse_walk(Std.String.lines(text), directed())
 
   ## Walk the lines, adding each node and its neighbours.
-  fn adj_parse_walk(lines: List(String), g: Graph) -> Result(Graph, String) = match lines
+  local fn adj_parse_walk(lines: List(String), g: Graph) -> Result(Graph, String) = match lines
     [] ->
       Ok(g)
     [line | rest] ->
@@ -137,25 +137,25 @@ mod Yog.IO
         trimmed -> adj_parse_line(trimmed, rest, g)
 
   ## Parse one `id: n1 n2` line.
-  fn adj_parse_line(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, ":")
+  local fn adj_parse_line(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, ":")
     None       -> Error(Std.String.concat("malformed adjacency line: ", line))
     Some(pair) -> adj_parse_pair(pair, rest, g)
 
   ## Split the `id` and the neighbour list.
-  fn adj_parse_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
+  local fn adj_parse_pair(pair: Tuple(String, String), rest: List(String), g: Graph) -> Result(Graph, String) = match pair
     %[id_text, nbr_text] ->
       let id = Std.String.to_int(Std.String.trim(id_text))
       adj_parse_walk(rest, add_nbrs(add_node(g, id, id), id, Std.String.split_on(nbr_text, ' ')))
 
   ## Add an edge from `id` to every non-blank neighbour token.
   @total true
-  fn add_nbrs(g: Graph, id: Int, tokens: List(String)) -> Graph = match tokens
+  local fn add_nbrs(g: Graph, id: Int, tokens: List(String)) -> Graph = match tokens
     []         -> g
     [t | rest] -> add_nbrs(add_nbr_one(g, id, Std.String.trim(t)), id, rest)
 
   ## Add one edge, skipping an empty token.
   @total true
-  fn add_nbr_one(g: Graph, id: Int, tok: String) -> Graph = match tok
+  local fn add_nbr_one(g: Graph, id: Int, tok: String) -> Graph = match tok
     "" ->
       g
     t ->
@@ -168,22 +168,69 @@ mod Yog.IO
 
   ## One row per node.
   @total true
-  fn matrix_rows(ids: List(Int), cols: List(Int), g: Graph) -> String = match ids
+  local fn matrix_rows(ids: List(Int), cols: List(Int), g: Graph) -> String = match ids
     []          -> ""
     [id | rest] -> Std.String.concat(matrix_row(id, cols, g), matrix_rows(rest, cols, g))
 
   ## One row: `1 0 1`.
   @total true
-  fn matrix_row(id: Int, cols: List(Int), g: Graph) -> String = Std.String.concat(matrix_cells(id, cols, g), "\n")
+  local fn matrix_row(id: Int, cols: List(Int), g: Graph) -> String = Std.String.concat(matrix_cells(id, cols, g), "\n")
 
   ## The cells of one row.
   @total true
-  fn matrix_cells(id: Int, cols: List(Int), g: Graph) -> String = match cols
+  local fn matrix_cells(id: Int, cols: List(Int), g: Graph) -> String = match cols
     []         -> ""
     [j | rest] -> Std.String.concat(matrix_cell(id, j, g), matrix_cells(id, rest, g))
 
   ## One cell: `1 ` when there is an edge, `0 ` otherwise.
   @total true
-  fn matrix_cell(id: Int, j: Int, g: Graph) -> String = match edge_weight(g, id, j)
+  local fn matrix_cell(id: Int, j: Int, g: Graph) -> String = match edge_weight(g, id, j)
     None     -> "0 "
     Some(_w) -> "1 "
+
+  ## Parse a dense square adjacency matrix into a directed graph.
+  ##
+  ## Each non-blank line is a row of space-separated integers (`0` = no edge,
+  ## non-zero = edge with that weight). Nodes are indexed `0 .. n - 1`.
+  fn from_adjacency_matrix(text: String) -> Result(Graph, String) =
+    let rows: List(List(String)) = matrix_parse_rows(Std.String.lines(text))
+    matrix_build(rows, Std.List.length(rows), 0, directed())
+
+  ## Collect non-empty rows as lists of non-empty tokens.
+  @total true
+  local fn matrix_parse_rows(lines: List(String)) -> List(List(String)) = match lines
+    [] ->
+      []
+    [line | rest] ->
+      match Std.String.trim(line)
+        ""      -> matrix_parse_rows(rest)
+        trimmed -> [non_empty_tokens(Std.String.split_on(trimmed, ' ')) | matrix_parse_rows(rest)]
+
+  ## Filter blank tokens from a split line.
+  @total true
+  local fn non_empty_tokens(tokens: List(String)) -> List(String) = match tokens
+    [] ->
+      []
+    [t | rest] ->
+      match Std.String.trim(t)
+        "" -> non_empty_tokens(rest)
+        s  -> [s | non_empty_tokens(rest)]
+
+  ## Build the graph row by row, validating that every row has `n` columns.
+  local fn matrix_build(rows: List(List(String)), n: Int, r: Int, g: Graph) -> Result(Graph, String) = match rows
+    [] ->
+      Ok(g)
+    [cols | rest] ->
+      match Std.List.length(cols) == n
+        false -> Error("non-square adjacency matrix")
+        true  -> matrix_build(rest, n, r + 1, matrix_add_row(cols, r, 0, add_node(g, r, r)))
+
+  ## Add edges for row `r` across columns `0 .. n - 1`.
+  local fn matrix_add_row(cols: List(String), r: Int, c: Int, g: Graph) -> Graph = match cols
+    [] ->
+      g
+    [tok | rest] ->
+      let w: Int = Std.String.to_int(tok)
+      match w == 0
+        true  -> matrix_add_row(rest, r, c + 1, g)
+        false -> matrix_add_row(rest, r, c + 1, add_edge(add_node(g, c, c), r, c, w))

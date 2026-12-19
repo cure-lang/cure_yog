@@ -38,17 +38,17 @@ mod Yog.Generator
   fn complete(n: Int) -> Graph = add_complete_edges(0, n, add_nodes(0, n, undirected()))
 
   ## Add nodes `0..n-1`.
-  fn add_nodes(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+  local fn add_nodes(i: Int, n: Int, g: Graph) -> Graph = match i >= n
     true  -> g
     false -> add_nodes(i + 1, n, add_node(g, i, i))
 
   ## Add every edge `i < j` for `i` in `0..n-1`.
-  fn add_complete_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+  local fn add_complete_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
     true  -> g
     false -> add_complete_edges(i + 1, n, add_row_edges(i, i + 1, n, g))
 
   ## Add edges from `i` to every `j` in `j..n-1`.
-  fn add_row_edges(i: Int, j: Int, n: Int, g: Graph) -> Graph = match j >= n
+  local fn add_row_edges(i: Int, j: Int, n: Int, g: Graph) -> Graph = match j >= n
     true  -> g
     false -> add_row_edges(i, j + 1, n, add_edge(g, i, j, 1))
 
@@ -64,7 +64,7 @@ mod Yog.Generator
   ##
   ## Runtime-only: the recursion is on `i + 1`, a computed value, not a
   ## structural subterm — the termination checker cannot see the descent.
-  fn add_chain_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
+  local fn add_chain_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
     true  -> g
     false -> add_chain_edges(i + 1, n, add_edge(g, i, i + 1, 1))
 
@@ -77,7 +77,7 @@ mod Yog.Generator
   fn star(n: Int) -> Graph = add_star_edges(1, n, add_nodes(0, n, undirected()))
 
   ## Add edges from the hub 0 to each leaf `i` in `1..n-1`.
-  fn add_star_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+  local fn add_star_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
     true  -> g
     false -> add_star_edges(i + 1, n, add_edge(g, 0, i, 1))
 
@@ -88,12 +88,12 @@ mod Yog.Generator
     false -> add_hub_edges(1, n, add_ring_edges(1, n, add_nodes(0, n, undirected())))
 
   ## Add the ring edges `i -> i+1` for `i` in `1..n-2`, plus `n-1 -> 1`.
-  fn add_ring_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
+  local fn add_ring_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
     true  -> add_edge(g, n - 1, 1, 1)
     false -> add_ring_edges(i + 1, n, add_edge(g, i, i + 1, 1))
 
   ## Add the hub edges from 0 to every ring node.
-  fn add_hub_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+  local fn add_hub_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
     true  -> g
     false -> add_hub_edges(i + 1, n, add_edge(g, 0, i, 1))
 
@@ -109,14 +109,14 @@ mod Yog.Generator
   ##
   ## Runtime-only: with five parameters the termination checker cannot see that
   ## `i` is the argument that descends.
-  fn add_bipartite_edges(i: Int, m: Int, offset: Int, n: Int, g: Graph) -> Graph = match i >= m
+  local fn add_bipartite_edges(i: Int, m: Int, offset: Int, n: Int, g: Graph) -> Graph = match i >= m
     true  -> g
     false -> add_bipartite_edges(i + 1, m, offset, n, add_bipartite_row(i, offset, offset + n, g))
 
   ## Add edges from `i` to every node in `j..limit-1`.
   ##
   ## Runtime-only, for the same reason as `add_bipartite_edges`.
-  fn add_bipartite_row(i: Int, j: Int, limit: Int, g: Graph) -> Graph = match j >= limit
+  local fn add_bipartite_row(i: Int, j: Int, limit: Int, g: Graph) -> Graph = match j >= limit
     true  -> g
     false -> add_bipartite_row(i, j + 1, limit, add_edge(g, i, j, 1))
 
@@ -131,31 +131,31 @@ mod Yog.Generator
   ## The number of nodes in a full binary tree of depth `d`.
   ##
   ## Runtime-only: it calls the partial `pow2`.
-  fn tree_size(d: Int) -> Int = match d < 0
+  local fn tree_size(d: Int) -> Int = match d < 0
     true  -> 0
     false -> pow2(d + 1) - 1
 
   ## `2^n`, by halving.
   ##
   ## Runtime-only: the recursion is on `n - 1`, a computed value.
-  fn pow2(n: Int) -> Int = match n <= 0
+  local fn pow2(n: Int) -> Int = match n <= 0
     true  -> 1
     false -> 2 * pow2(n - 1)
 
   ## Add the parent-child edges for every node `i` in `0..size-1`.
-  fn add_tree_edges(i: Int, size: Int, g: Graph) -> Graph = match i >= size
+  local fn add_tree_edges(i: Int, size: Int, g: Graph) -> Graph = match i >= size
     true  -> g
     false -> add_tree_edges(i + 1, size, add_child_edges(i, size, g))
 
   ## Add the edges from `i` to its children, when they exist.
   @total true
-  fn add_child_edges(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 1 >= size
+  local fn add_child_edges(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 1 >= size
     true  -> g
     false -> add_right_child(i, size, add_edge(g, i, 2 * i + 1, 1))
 
   ## Add the edge to `i`'s right child, when it exists.
   @total true
-  fn add_right_child(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 2 >= size
+  local fn add_right_child(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 2 >= size
     true  -> g
     false -> add_edge(g, i, 2 * i + 2, 1)
 
@@ -171,7 +171,7 @@ mod Yog.Generator
 
   ## The outer 5-cycle `0-1-2-3-4-0`.
   @total true
-  fn add_outer_cycle(g: Graph) -> Graph =
+  local fn add_outer_cycle(g: Graph) -> Graph =
     let g = add_edge(g, 0, 1, 1)
     let g = add_edge(g, 1, 2, 1)
     let g = add_edge(g, 2, 3, 1)
@@ -180,7 +180,7 @@ mod Yog.Generator
 
   ## The inner star `5-7-9-6-8-5`.
   @total true
-  fn add_inner_star(g: Graph) -> Graph =
+  local fn add_inner_star(g: Graph) -> Graph =
     let g = add_edge(g, 5, 7, 1)
     let g = add_edge(g, 7, 9, 1)
     let g = add_edge(g, 9, 6, 1)
@@ -189,7 +189,7 @@ mod Yog.Generator
 
   ## The five spokes `i - (i+5)`.
   @total true
-  fn add_spokes(g: Graph) -> Graph =
+  local fn add_spokes(g: Graph) -> Graph =
     let g = add_edge(g, 0, 5, 1)
     let g = add_edge(g, 1, 6, 1)
     let g = add_edge(g, 2, 7, 1)
@@ -205,28 +205,28 @@ mod Yog.Generator
   fn grid_2d(r: Int, c: Int) -> Graph = add_grid_edges(0, r, c, add_nodes(0, r * c, undirected()))
 
   ## Add the edges for every row `i` in `0..r-1`.
-  fn add_grid_edges(i: Int, r: Int, c: Int, g: Graph) -> Graph = match i >= r
+  local fn add_grid_edges(i: Int, r: Int, c: Int, g: Graph) -> Graph = match i >= r
     true  -> g
     false -> add_grid_edges(i + 1, r, c, add_grid_row(i, 0, r, c, g))
 
   ## Add the edges for every column `j` in `0..c-1`.
-  fn add_grid_row(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match j >= c
+  local fn add_grid_row(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match j >= c
     true  -> g
     false -> add_grid_row(i, j + 1, r, c, add_grid_cell(i, j, r, c, g))
 
   ## Add the two edges leaving cell `(i, j)`: right and down.
-  fn add_grid_cell(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph =
+  local fn add_grid_cell(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph =
     let g = add_grid_right(i, j, c, g)
     add_grid_down(i, j, r, c, g)
 
   ## Add the edge to the right neighbour, when there is one.
   @total true
-  fn add_grid_right(i: Int, j: Int, c: Int, g: Graph) -> Graph = match j + 1 >= c
+  local fn add_grid_right(i: Int, j: Int, c: Int, g: Graph) -> Graph = match j + 1 >= c
     true  -> g
     false -> add_edge(g, i * c + j, i * c + j + 1, 1)
 
   ## Add the edge to the neighbour below, when there is one.
   @total true
-  fn add_grid_down(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match i + 1 >= r
+  local fn add_grid_down(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match i + 1 >= r
     true  -> g
     false -> add_edge(g, i * c + j, (i + 1) * c + j, 1)

@@ -39,7 +39,7 @@ mod Yog.Connectivity
   fn connected_components(g: Graph) -> List(List(Int)) = cc_loop(g, Std.Map.keys(g.nodes), no_bool_map(), [])
 
   ## Walk the node list, starting a BFS from each unvisited node.
-  fn cc_loop(g: Graph, nodes: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match nodes
+  local fn cc_loop(g: Graph, nodes: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match nodes
     [] ->
       acc
     [v | rest] ->
@@ -79,7 +79,7 @@ mod Yog.Connectivity
   ## Parameters rather than `let` bindings: Cure's `let` is
   ## substitution-based, so a `let`-bound value used inside a recursive call
   ## is re-evaluated at each use.
-  fn kosaraju_with(g: Graph, gt: Graph, order: List(Int)) -> List(List(Int)) = kosaraju_loop(gt, order, no_bool_map(), [])
+  local fn kosaraju_with(g: Graph, gt: Graph, order: List(Int)) -> List(List(Int)) = kosaraju_loop(gt, order, no_bool_map(), [])
 
   ## Pass 1: DFS every node, appending each on *finish*.
   ##
@@ -89,7 +89,7 @@ mod Yog.Connectivity
   ## The DFS result is destructured by a `match`, not used twice through a
   ## `let`: Cure's `let` is substitution-based, so `first_of(done)` and
   ## `second_of(done)` would each re-run the whole DFS with different state.
-  fn finish_order(g: Graph, nodes: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match nodes
+  local fn finish_order(g: Graph, nodes: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match nodes
     [] ->
       acc
     [v | rest] ->
@@ -150,7 +150,7 @@ mod Yog.Connectivity
   ## wants decreasing, so the list is used as-is (no reverse). Reversing it
   ## (the obvious move) puts the earliest-finishing node first, whose transpose
   ## BFS then swallows the whole graph and merges every component.
-  fn kosaraju_loop(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = kosaraju_walk(gt, Std.List.reverse(order), seen, acc)
+  local fn kosaraju_loop(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = kosaraju_walk(gt, Std.List.reverse(order), seen, acc)
 
   ## Walk the reversed finish order.
   ##
@@ -158,7 +158,7 @@ mod Yog.Connectivity
   ## the whole reachable set, so a component would swallow nodes already
   ## assigned to an earlier one — the count still comes out right but the
   ## components overlap.
-  fn kosaraju_walk(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match order
+  local fn kosaraju_walk(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match order
     [] ->
       acc
     [v | rest] ->
@@ -410,7 +410,7 @@ mod Yog.Connectivity
   fn k_core(g: Graph, k: Int) -> List(Int) = k_core_loop(g, Std.Map.keys(g.nodes), k)
 
   ## Repeatedly strip low-degree nodes until the set is stable.
-  fn k_core_loop(g: Graph, nodes: List(Int), k: Int) -> List(Int) =
+  local fn k_core_loop(g: Graph, nodes: List(Int), k: Int) -> List(Int) =
     let kept = keep_degree_at_least(g, nodes, k)
     match Std.List.length(kept) == Std.List.length(nodes)
       true  -> kept

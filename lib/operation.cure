@@ -233,7 +233,7 @@ mod Yog.Operation
 
   ## The largest node id in `g`, or 0 when it has no nodes.
   @total true
-  fn max_id(g: Graph) -> Int = max_of(Std.Map.keys(g.nodes), 0)
+  local fn max_id(g: Graph) -> Int = max_of(Std.Map.keys(g.nodes), 0)
 
   ## The largest value in `ids`, starting from `acc`.
   @total true
@@ -249,7 +249,7 @@ mod Yog.Operation
   ##
   ## Rebuilds all three maps: nodes, out_edges, and in_edges, so the dual-map
   ## representation stays consistent.
-  fn relabel(g: Graph, offset: Int) -> Graph =
+  local fn relabel(g: Graph, offset: Int) -> Graph =
     let ids = Std.Map.keys(g.nodes)
     Graph{g | nodes: shift_nodes(ids, g.nodes, offset, no_int_map()), out_edges: shift_adjacency(ids, g.out_edges, offset, no_int_matrix()), in_edges: shift_adjacency(ids, g.in_edges, offset, no_int_matrix())}
 
@@ -297,12 +297,12 @@ mod Yog.Operation
     product_nodes(Std.Map.keys(a.nodes), Std.Map.keys(b.nodes), scale, directed())
 
   ## Add a node for every `(a_id, b_id)` pair.
-  fn product_nodes(aids: List(Int), bids: List(Int), scale: Int, acc: Graph) -> Graph = match aids
+  local fn product_nodes(aids: List(Int), bids: List(Int), scale: Int, acc: Graph) -> Graph = match aids
     []          -> acc
     [ai | rest] -> product_nodes(rest, bids, scale, product_row(ai, bids, scale, acc))
 
   ## Add the nodes for one `a_id` across every `b_id`.
-  fn product_row(ai: Int, bids: List(Int), scale: Int, acc: Graph) -> Graph = match bids
+  local fn product_row(ai: Int, bids: List(Int), scale: Int, acc: Graph) -> Graph = match bids
     []          -> acc
     [bi | rest] -> product_row(ai, rest, scale, add_node(acc, ai * scale + bi, 0))
 

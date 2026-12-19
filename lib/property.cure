@@ -70,7 +70,7 @@ mod Yog.Property
         false -> self_loop_walk(g, rest)
 
   ## Colour every component; `true` when every one succeeds.
-  fn colour_all(ids: List(Int), g: Graph, colours: Map(Int, Int)) -> Bool = match ids
+  local fn colour_all(ids: List(Int), g: Graph, colours: Map(Int, Int)) -> Bool = match ids
     [] ->
       true
     [id | rest] ->
@@ -83,14 +83,14 @@ mod Yog.Property
             Some(c2) -> colour_all(rest, g, c2)
 
   ## 2-colour the component containing `id`, or `None()` on a conflict.
-  fn colour_component(g: Graph, id: Int, colours: Map(Int, Int)) -> Option(Map(Int, Int)) = colour_loop(g, [id], Std.Map.put(colours, id, 0), colours)
+  local fn colour_component(g: Graph, id: Int, colours: Map(Int, Int)) -> Option(Map(Int, Int)) = colour_loop(g, [id], Std.Map.put(colours, id, 0), colours)
 
   ## The colouring loop: pop a node, colour its neighbours the opposite way.
   ##
   ## The frontier must receive only the **newly coloured** neighbours. Pushing
   ## every neighbour (the obvious shortcut) re-enqueues already-coloured nodes
   ## forever — the frontier never empties and the loop never terminates.
-  fn colour_loop(g: Graph, frontier: List(Int), colours: Map(Int, Int), base: Map(Int, Int)) -> Option(Map(Int, Int)) = match frontier
+  local fn colour_loop(g: Graph, frontier: List(Int), colours: Map(Int, Int), base: Map(Int, Int)) -> Option(Map(Int, Int)) = match frontier
     [] ->
       Some(colours)
     [u | rest] ->
@@ -159,7 +159,7 @@ mod Yog.Property
         false -> false
 
   ## `true` when every node with an edge is reachable from the first such node.
-  fn connected_edges(g: Graph) -> Bool = match first_with_edge(Std.Map.keys(g.nodes), g)
+  local fn connected_edges(g: Graph) -> Bool = match first_with_edge(Std.Map.keys(g.nodes), g)
     None()      -> true
     Some(start) -> reaches_all_with_edges(bfs(g, start), Std.Map.keys(g.nodes), g)
 
@@ -237,12 +237,12 @@ mod Yog.Property
   ##
   ## `r` is the clique being built, `p` the candidates, `x` the nodes already
   ## considered. When both `p` and `x` are empty, `r` is a maximal clique.
-  fn bk_loop(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(p) == 0 and Std.List.length(x) == 0
+  local fn bk_loop(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(p) == 0 and Std.List.length(x) == 0
     true  -> [r | acc]
     false -> bk_branch(g, r, p, x, acc)
 
   ## Branch on each candidate, pivoting to prune.
-  fn bk_branch(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match pivot_of(g, Std.List.append(p, x), p)
+  local fn bk_branch(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match pivot_of(g, Std.List.append(p, x), p)
     None        -> acc
     Some(pivot) -> bk_walk(g, r, p, p, x, pivot, acc)
 
@@ -254,7 +254,7 @@ mod Yog.Property
   ## earlier iterations, so using it loses every maximal clique containing a
   ## candidate that was skipped or consumed earlier — a 4-path reported 2
   ## cliques instead of 3.
-  fn bk_walk(g: Graph, r: List(Int), all: List(Int), todo: List(Int), x: List(Int), pivot: Int, acc: List(List(Int))) -> List(List(Int)) = match todo
+  local fn bk_walk(g: Graph, r: List(Int), all: List(Int), todo: List(Int), x: List(Int), pivot: Int, acc: List(List(Int))) -> List(List(Int)) = match todo
     [] ->
       acc
     [v | rest] ->
@@ -263,22 +263,22 @@ mod Yog.Property
         false -> bk_walk(g, r, all, rest, [v | x], pivot, bk_recurse(g, r, v, all, x, acc))
 
   ## Recurse with `v` added to the clique.
-  fn bk_recurse(g: Graph, r: List(Int), v: Int, p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = bk_loop(g, [v | r], intersect(Std.Map.keys(neighbors(g, v)), p), intersect(Std.Map.keys(neighbors(g, v)), x), acc)
+  local fn bk_recurse(g: Graph, r: List(Int), v: Int, p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = bk_loop(g, [v | r], intersect(Std.Map.keys(neighbors(g, v)), p), intersect(Std.Map.keys(neighbors(g, v)), x), acc)
 
   ## The pivot: the node in `candidates` with the most neighbours in `p`.
   ##
   ## The standard Bron-Kerbosch pivot counts neighbours **within the candidate
   ## set**, not total degree. Using total degree (the obvious shortcut) still
   ## gives a correct answer but prunes far less, which matters on dense graphs.
-  fn pivot_of(g: Graph, candidates: List(Int), p: List(Int)) -> Option(Int) = pivot_walk(g, candidates, p, None())
+  local fn pivot_of(g: Graph, candidates: List(Int), p: List(Int)) -> Option(Int) = pivot_walk(g, candidates, p, None())
 
   ## Walk the candidates, keeping the one with the most neighbours in `p`.
-  fn pivot_walk(g: Graph, candidates: List(Int), p: List(Int), best: Option(Int)) -> Option(Int) = match candidates
+  local fn pivot_walk(g: Graph, candidates: List(Int), p: List(Int), best: Option(Int)) -> Option(Int) = match candidates
     []         -> best
     [v | rest] -> pivot_walk(g, rest, p, better_pivot(g, v, p, best))
 
   ## Keep the pivot with the higher neighbour count inside `p`.
-  fn better_pivot(g: Graph, v: Int, p: List(Int), best: Option(Int)) -> Option(Int) = match best
+  local fn better_pivot(g: Graph, v: Int, p: List(Int), best: Option(Int)) -> Option(Int) = match best
     None ->
       Some(v)
     Some(b) ->
@@ -352,10 +352,10 @@ mod Yog.Property
       false -> undirected_edge_count(g) == v - component_count(g)
 
   ## The number of connected components.
-  fn component_count(g: Graph) -> Int = cc_count(Std.Map.keys(g.nodes), g, no_bool_map(), 0)
+  local fn component_count(g: Graph) -> Int = cc_count(Std.Map.keys(g.nodes), g, no_bool_map(), 0)
 
   ## Walk the node ids, BFS-marking each new component.
-  fn cc_count(ids: List(Int), g: Graph, seen: Map(Int, Bool), acc: Int) -> Int = match ids
+  local fn cc_count(ids: List(Int), g: Graph, seen: Map(Int, Bool), acc: Int) -> Int = match ids
     [] ->
       acc
     [id | rest] ->
@@ -414,7 +414,7 @@ mod Yog.Property
       false -> Std.List.length(max_clique(g)) < 5
 
   ## The number of undirected edges: each edge counted once.
-  fn undirected_edge_count(g: Graph) -> Int = count_ordered(edges(g), 0)
+  local fn undirected_edge_count(g: Graph) -> Int = count_ordered(edges(g), 0)
 
   ## Count the edges with `from < to`.
   @total true

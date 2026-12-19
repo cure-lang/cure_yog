@@ -35,17 +35,17 @@ mod Yog.Render
 
   ## The opening line plus the node and edge lines plus the closing brace.
   @total true
-  fn dot_head(g: Graph) -> String = match g.kind
+  local fn dot_head(g: Graph) -> String = match g.kind
     Directed()   -> "digraph G {\n"
     Undirected() -> "graph G {\n"
 
   ## The node lines, the edge lines, and the closing brace.
   @total true
-  fn dot_body(g: Graph) -> String = Std.String.concat(Std.String.concat(dot_nodes(Std.Map.keys(g.nodes)), dot_edges(edges(g))), "}\n")
+  local fn dot_body(g: Graph) -> String = Std.String.concat(Std.String.concat(dot_nodes(Std.Map.keys(g.nodes)), dot_edges(edges(g))), "}\n")
 
   ## One `n0;` line per node.
   @total true
-  fn dot_nodes(ids: List(Int)) -> String = match ids
+  local fn dot_nodes(ids: List(Int)) -> String = match ids
     [] ->
       ""
     [id | rest] ->
@@ -53,19 +53,19 @@ mod Yog.Render
 
   ## One edge line per edge.
   @total true
-  fn dot_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+  local fn dot_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
     []         -> ""
     [e | rest] -> Std.String.concat(dot_edge(e), dot_edges(rest))
 
   ## One edge line: `n0 -> n1 [label="5"];`.
   @total true
-  fn dot_edge(e: Tuple(Int, Int, Int)) -> String = match e
+  local fn dot_edge(e: Tuple(Int, Int, Int)) -> String = match e
     %[a, b, w] ->
       Std.String.concat("  ", Std.String.concat(Std.String.concat("n", Std.String.from_int(a)), Std.String.concat(" -> ", Std.String.concat(Std.String.concat("n", Std.String.from_int(b)), Std.String.concat(dot_weight(w), ";\n")))))
 
   ## The `[label="w"]` suffix, or empty when the weight is 1.
   @total true
-  fn dot_weight(w: Int) -> String = match w == 1
+  local fn dot_weight(w: Int) -> String = match w == 1
     true  -> ""
     false -> Std.String.concat(" [label=\"", Std.String.concat(Std.String.from_int(w), "\"]"))
 
@@ -78,29 +78,29 @@ mod Yog.Render
 
   ## The opening line.
   @total true
-  fn mermaid_head(g: Graph) -> String = match g.kind
+  local fn mermaid_head(g: Graph) -> String = match g.kind
     Directed()   -> "flowchart LR\n"
     Undirected() -> "flowchart TD\n"
 
   ## The edge lines and the closing newline.
   @total true
-  fn mermaid_body(g: Graph) -> String = Std.String.concat(mermaid_edges(edges(g)), "\n")
+  local fn mermaid_body(g: Graph) -> String = Std.String.concat(mermaid_edges(edges(g)), "\n")
 
   ## One line per edge: `  n0 --> n1`.
   @total true
-  fn mermaid_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+  local fn mermaid_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
     []         -> ""
     [e | rest] -> Std.String.concat(mermaid_edge(e), mermaid_edges(rest))
 
   ## One Mermaid edge line.
   @total true
-  fn mermaid_edge(e: Tuple(Int, Int, Int)) -> String = match e
+  local fn mermaid_edge(e: Tuple(Int, Int, Int)) -> String = match e
     %[a, b, w] ->
       Std.String.concat("  n", Std.String.concat(Std.String.from_int(a), Std.String.concat(mermaid_arrow(w), Std.String.concat("n", Std.String.concat(Std.String.from_int(b), "\n")))))
 
   ## The arrow: `-->|w|` when the weight is not 1, else `-->`.
   @total true
-  fn mermaid_arrow(w: Int) -> String = match w == 1
+  local fn mermaid_arrow(w: Int) -> String = match w == 1
     true  -> " --> "
     false -> Std.String.concat(" -->|", Std.String.concat(Std.String.from_int(w), "| "))
 
@@ -111,22 +111,22 @@ mod Yog.Render
 
   ## One line per node.
   @total true
-  fn ascii_lines(ids: List(Int), g: Graph) -> String = match ids
+  local fn ascii_lines(ids: List(Int), g: Graph) -> String = match ids
     []          -> ""
     [id | rest] -> Std.String.concat(ascii_line(id, g), ascii_lines(rest, g))
 
   ## One node's line: `0 -> 1(1) 2(4)`.
   @total true
-  fn ascii_line(id: Int, g: Graph) -> String = Std.String.concat(Std.String.from_int(id), Std.String.concat(" -> ", Std.String.concat(ascii_nbrs(Std.Map.entries(neighbors(g, id))), "\n")))
+  local fn ascii_line(id: Int, g: Graph) -> String = Std.String.concat(Std.String.from_int(id), Std.String.concat(" -> ", Std.String.concat(ascii_nbrs(Std.Map.entries(neighbors(g, id))), "\n")))
 
   ## The neighbour list of one node, space-separated.
   @total true
-  fn ascii_nbrs(es: List(Tuple(Int, Int))) -> String = match es
+  local fn ascii_nbrs(es: List(Tuple(Int, Int))) -> String = match es
     []         -> ""
     [e | rest] -> Std.String.concat(ascii_nbr(e), ascii_nbrs(rest))
 
   ## One neighbour: `1(1) `.
   @total true
-  fn ascii_nbr(e: Tuple(Int, Int)) -> String = match e
+  local fn ascii_nbr(e: Tuple(Int, Int)) -> String = match e
     %[v, w] ->
       Std.String.concat(Std.String.from_int(v), Std.String.concat("(", Std.String.concat(Std.String.from_int(w), ") ")))

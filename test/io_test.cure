@@ -81,3 +81,23 @@ mod Yog.IOTest
   fn test_matrix_single_edge() -> Unit =
     let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
     Std.Test.assert(Std.String.contains(to_adjacency_matrix(g), '1'))
+
+  ## An adjacency matrix round-trip preserves the node count.
+  fn test_matrix_roundtrip_nodes() -> Unit = match from_adjacency_matrix(to_adjacency_matrix(path3()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  ## An adjacency matrix round-trip preserves the edge count.
+  fn test_matrix_roundtrip_edges() -> Unit = match from_adjacency_matrix(to_adjacency_matrix(path3()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  ## An empty matrix parses to an empty graph.
+  fn test_matrix_parse_empty() -> Unit = match from_adjacency_matrix("")
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 0)
+    Error(_) -> Std.Test.assert(false)
+
+  ## A non-square matrix returns Error.
+  fn test_matrix_non_square() -> Unit = match from_adjacency_matrix("0 1 0\n1 0\n")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)

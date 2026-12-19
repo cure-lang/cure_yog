@@ -39,10 +39,10 @@ mod Yog.Transform
   ##
   ## Layer-by-layer BFS: each round expands the frontier by one hop, stopping
   ## after `k` rounds.
-  fn within_hops(g: Graph, id: Int, k: Int) -> List(Int) = hop_loop(g, [id], seen_with(id), k)
+  local fn within_hops(g: Graph, id: Int, k: Int) -> List(Int) = hop_loop(g, [id], seen_with(id), k)
 
   ## The hop loop: expand the frontier `k` times.
-  fn hop_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), k: Int) -> List(Int) = match k == 0
+  local fn hop_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), k: Int) -> List(Int) = match k == 0
     true  -> Std.Map.keys(seen)
     false -> hop_loop(g, next_frontier(g, frontier, seen), add_frontier(g, frontier, seen), k - 1)
 
@@ -102,15 +102,15 @@ mod Yog.Transform
   fn transitive_closure(g: Graph) -> Graph = closure_rows(Std.Map.keys(g.nodes), g, g)
 
   ## Walk the node list, adding the reachable edges for each.
-  fn closure_rows(ids: List(Int), g: Graph, acc: Graph) -> Graph = match ids
+  local fn closure_rows(ids: List(Int), g: Graph, acc: Graph) -> Graph = match ids
     []         -> acc
     [u | rest] -> closure_rows(rest, g, add_reachable(u, g, acc))
 
   ## Add an edge `u -> v` for every `v` reachable from `u`.
-  fn add_reachable(u: Int, g: Graph, acc: Graph) -> Graph = add_closure_edges(Std.Map.keys(unweighted_distances(g, u)), u, acc)
+  local fn add_reachable(u: Int, g: Graph, acc: Graph) -> Graph = add_closure_edges(Std.Map.keys(unweighted_distances(g, u)), u, acc)
 
   ## Walk the reachable ids, adding an edge for each non-self, non-existing one.
-  fn add_closure_edges(ids: List(Int), u: Int, acc: Graph) -> Graph = match ids
+  local fn add_closure_edges(ids: List(Int), u: Int, acc: Graph) -> Graph = match ids
     [] ->
       acc
     [v | rest] ->
@@ -133,15 +133,15 @@ mod Yog.Transform
   fn transitive_reduction(g: Graph) -> Graph = reduction_rows(Std.Map.keys(g.nodes), g, g)
 
   ## Walk the node list, removing the redundant edges of each.
-  fn reduction_rows(ids: List(Int), g: Graph, acc: Graph) -> Graph = match ids
+  local fn reduction_rows(ids: List(Int), g: Graph, acc: Graph) -> Graph = match ids
     []         -> acc
     [u | rest] -> reduction_rows(rest, g, drop_redundant(u, g, acc))
 
   ## Remove every edge `u -> v` that another out-neighbour of `u` also reaches.
-  fn drop_redundant(u: Int, g: Graph, acc: Graph) -> Graph = drop_redundant_edges(Std.Map.keys(neighbors(g, u)), u, g, acc)
+  local fn drop_redundant(u: Int, g: Graph, acc: Graph) -> Graph = drop_redundant_edges(Std.Map.keys(neighbors(g, u)), u, g, acc)
 
   ## Walk `u`'s neighbours, dropping each edge that is implied by another.
-  fn drop_redundant_edges(vs: List(Int), u: Int, g: Graph, acc: Graph) -> Graph = match vs
+  local fn drop_redundant_edges(vs: List(Int), u: Int, g: Graph, acc: Graph) -> Graph = match vs
     [] ->
       acc
     [v | rest] ->
@@ -153,10 +153,10 @@ mod Yog.Transform
   ##
   ## That is what makes the edge `u -> v` redundant: there is a longer path
   ## `u -> w -> ... -> v`.
-  fn implied_by_other(v: Int, u: Int, g: Graph) -> Bool = others_reach(v, u, Std.Map.keys(neighbors(g, u)), g)
+  local fn implied_by_other(v: Int, u: Int, g: Graph) -> Bool = others_reach(v, u, Std.Map.keys(neighbors(g, u)), g)
 
   ## `true` when some `w` in `ws`, other than `v`, can reach `v`.
-  fn others_reach(v: Int, u: Int, ws: List(Int), g: Graph) -> Bool = match ws
+  local fn others_reach(v: Int, u: Int, ws: List(Int), g: Graph) -> Bool = match ws
     [] ->
       false
     [w | rest] ->
@@ -189,15 +189,15 @@ mod Yog.Transform
     false -> contract_step(g, a, b)
 
   ## Do the merge: rewire `b`'s edges onto `a`, then remove `b`.
-  fn contract_step(g: Graph, a: Int, b: Int) -> Graph =
+  local fn contract_step(g: Graph, a: Int, b: Int) -> Graph =
     let rewired = rewire_edges(g, a, b)
     remove_node(rewired, b)
 
   ## Rewire every edge touching `b` to touch `a` instead.
-  fn rewire_edges(g: Graph, a: Int, b: Int) -> Graph = rewire_list(edges(g), a, b, g)
+  local fn rewire_edges(g: Graph, a: Int, b: Int) -> Graph = rewire_list(edges(g), a, b, g)
 
   ## Walk the edge list, rewiring each edge that touches `b`.
-  fn rewire_list(es: List(Tuple(Int, Int, Int)), a: Int, b: Int, acc: Graph) -> Graph = match es
+  local fn rewire_list(es: List(Tuple(Int, Int, Int)), a: Int, b: Int, acc: Graph) -> Graph = match es
     [] ->
       acc
     [e | rest] ->
@@ -225,31 +225,31 @@ mod Yog.Transform
   ## `all` is the full partition (held constant); `todo` is the remaining
   ## communities. Both are parameters, not `let` bindings — a `let`-bound value
   ## used twice would be re-evaluated.
-  fn quotient_step(g: Graph, todo: List(List(Int)), all: List(List(Int)), acc: Graph) -> Graph = match todo
+  local fn quotient_step(g: Graph, todo: List(List(Int)), all: List(List(Int)), acc: Graph) -> Graph = match todo
     []         -> acc
     [c | rest] -> quotient_next(g, rest, all, c, Std.List.head(c, 0), acc)
 
   ## Add one community's node and edges, then continue.
-  fn quotient_next(g: Graph, rest: List(List(Int)), all: List(List(Int)), c: List(Int), rep: Int, acc: Graph) -> Graph = quotient_step(g, rest, all, add_community_edges(g, c, rep, add_node(acc, rep, 0), all))
+  local fn quotient_next(g: Graph, rest: List(List(Int)), all: List(List(Int)), c: List(Int), rep: Int, acc: Graph) -> Graph = quotient_step(g, rest, all, add_community_edges(g, c, rep, add_node(acc, rep, 0), all))
 
   ## Add the edges from community `c` (represented by `rep`) to every other
   ## community.
-  fn add_community_edges(g: Graph, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = comm_edges_walk(g, c, rep, acc, all)
+  local fn add_community_edges(g: Graph, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = comm_edges_walk(g, c, rep, acc, all)
 
   ## Walk the community's members, adding their inter-community edges.
-  fn comm_edges_walk(g: Graph, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = match c
+  local fn comm_edges_walk(g: Graph, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = match c
     []         -> acc
     [u | rest] -> comm_edges_walk(g, rest, rep, member_edges(g, u, c, rep, acc, all), all)
 
   ## Add `u`'s edges to nodes outside `c`, rewired to `rep`.
-  fn member_edges(g: Graph, u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = member_walk(g, Std.Map.entries(neighbors(g, u)), u, c, rep, acc, all)
+  local fn member_edges(g: Graph, u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = member_walk(g, Std.Map.entries(neighbors(g, u)), u, c, rep, acc, all)
 
   ## Walk `u`'s neighbours, adding the ones outside the community.
   ##
   ## The target `v` is mapped to *its own* community's representative, so an
   ## edge to any member of another community becomes an edge to that
   ## community's node.
-  fn member_walk(g: Graph, es: List(Tuple(Int, Int)), u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = match es
+  local fn member_walk(g: Graph, es: List(Tuple(Int, Int)), u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = match es
     [] ->
       acc
     [e | rest] ->
@@ -260,7 +260,7 @@ mod Yog.Transform
             false -> member_walk(g, rest, u, c, rep, add_edge(acc, rep, rep_for(all, v), w), all)
 
   ## The representative of the community containing `v`.
-  fn rep_for(all: List(List(Int)), v: Int) -> Int = match all
+  local fn rep_for(all: List(List(Int)), v: Int) -> Int = match all
     [] ->
       v
     [c | rest] ->

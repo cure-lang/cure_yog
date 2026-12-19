@@ -48,13 +48,13 @@ mod Yog.Pathfinding
   ##
   ## `n - 1` passes suffice for any graph without a negative cycle: each pass
   ## guarantees one more edge in the shortest-path tree is correct.
-  fn relax_rounds(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int), n: Int) -> Map(Int, Int) = match n
+  local fn relax_rounds(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int), n: Int) -> Map(Int, Int) = match n
     0 -> dists
     _ -> relax_rounds(g, es, relax_pass(es, dists), n - 1)
 
   ## One relaxation pass over every edge.
   @total true
-  fn relax_pass(es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Map(Int, Int) = relax_edges(es, dists)
+  local fn relax_pass(es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Map(Int, Int) = relax_edges(es, dists)
 
   ## Walk the edge list, relaxing each in turn.
   @total true
@@ -88,7 +88,7 @@ mod Yog.Pathfinding
   ##
   ## One more pass that changes something means a negative cycle is reachable.
   @total true
-  fn has_negative_cycle(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Bool = not_equal_maps(dists, relax_pass(es, dists))
+  local fn has_negative_cycle(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Bool = not_equal_maps(dists, relax_pass(es, dists))
 
   ## `true` when the two maps differ.
   @total true
@@ -132,10 +132,10 @@ mod Yog.Pathfinding
   ## on every `k` iteration. `todo` is the remaining `k` values. Recursing on
   ## `todo` while passing it as the `i` list (the obvious mistake) makes the
   ## inner loops shrink with `k`, so the closure is incomplete.
-  fn fw_k(g: Graph, ids: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = fw_k_walk(g, ids, ids, d)
+  local fn fw_k(g: Graph, ids: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = fw_k_walk(g, ids, ids, d)
 
   ## Walk the `k` list, with `all` held constant for the inner loops.
-  fn fw_k_walk(g: Graph, all: List(Int), todo: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
+  local fn fw_k_walk(g: Graph, all: List(Int), todo: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
     []         -> d
     [k | rest] -> fw_k_walk(g, all, rest, fw_i(all, k, d))
 
@@ -256,7 +256,7 @@ mod Yog.Pathfinding
   ## The heap is ordered by `g + h` (the estimated total), while the `settled`
   ## map records the true `g` (the cost so far). A node is settled the first
   ## time it is popped, because the heuristic is admissible.
-  fn astar_loop(g: Graph, target: Int, h: (Int) -> Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
+  local fn astar_loop(g: Graph, target: Int, h: (Int) -> Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
     None() ->
       None()
     Some(%[f, u, rest]) ->
@@ -265,7 +265,7 @@ mod Yog.Pathfinding
         false -> astar_settle(g, target, h, u, rest, Std.Map.put(settled, u, f - h(u)))
 
   ## Settle `u` at its true cost `g`, and either finish or relax its neighbors.
-  fn astar_settle(g: Graph, target: Int, h: (Int) -> Int, u: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) =
+  local fn astar_settle(g: Graph, target: Int, h: (Int) -> Int, u: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) =
     let gu = Std.Map.get(settled, u)
     match u == target
       true  -> Some(gu)
@@ -299,7 +299,7 @@ mod Yog.Pathfinding
   ## `frontier` is the current layer, `dists` the distances found so far, and
   ## `depth` the distance of this layer. Every unseen neighbor of this layer
   ## gets distance `depth + 1`.
-  fn bfs_dist(g: Graph, frontier: List(Int), dists: Map(Int, Int), depth: Int) -> Map(Int, Int) = match frontier
+  local fn bfs_dist(g: Graph, frontier: List(Int), dists: Map(Int, Int), depth: Int) -> Map(Int, Int) = match frontier
     [] ->
       dists
     _ ->
@@ -377,7 +377,7 @@ mod Yog.Pathfinding
   ##
   ## The heap is keyed by `-bottleneck` so the min-heap pops the widest first.
   ## `settled` holds the final bottleneck for each node.
-  fn widest_loop(g: Graph, target: Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
+  local fn widest_loop(g: Graph, target: Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
     None() ->
       None()
     Some(%[neg, u, rest]) ->
@@ -386,7 +386,7 @@ mod Yog.Pathfinding
         false -> widest_settle(g, target, u, 0 - neg, rest, Std.Map.put(settled, u, 0 - neg))
 
   ## Settle `u` at its bottleneck, and either finish or relax its neighbors.
-  fn widest_settle(g: Graph, target: Int, u: Int, cap: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) = match u == target
+  local fn widest_settle(g: Graph, target: Int, u: Int, cap: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) = match u == target
     true  -> Some(cap)
     false -> widest_loop(g, target, push_widest(g, u, cap, rest), settled)
 
@@ -434,12 +434,12 @@ mod Yog.Pathfinding
   ## runs to exhaustion returning `None()`.
   ##
   ## The loop alternates: one forward step, then one backward step.
-  fn bidir_loop(g: Graph, gt: Graph, source: Int, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match bidir_forward(g, source, fh, fd, bd, best)
+  local fn bidir_loop(g: Graph, gt: Graph, source: Int, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match bidir_forward(g, source, fh, fd, bd, best)
     None                     -> best
     Some(%[fh2, fd2, best2]) -> bidir_backward(g, gt, target, fh2, bh, fd2, bd, best2)
 
   ## One forward step: pop the forward heap, settle, relax into `g`.
-  fn bidir_forward(g: Graph, source: Int, fh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Tuple(Heap, Map(Int, Int), Option(Int))) = match pop(fh)
+  local fn bidir_forward(g: Graph, source: Int, fh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Tuple(Heap, Map(Int, Int), Option(Int))) = match pop(fh)
     None ->
       None()
     Some(%[d, u, rest]) ->
@@ -455,7 +455,7 @@ mod Yog.Pathfinding
   ## forward step must relax into `g`, not into the transpose. Passing `gt`
   ## there (the obvious mistake) makes the forward search walk the wrong graph
   ## after the first backward step.
-  fn bidir_backward(g: Graph, gt: Graph, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match pop(bh)
+  local fn bidir_backward(g: Graph, gt: Graph, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match pop(bh)
     None ->
       best
     Some(%[d, u, rest]) ->
@@ -518,7 +518,7 @@ mod Yog.Pathfinding
   ## where `w` is the edge weight, and that only holds for the weighted
   ## distances. Using the BFS distances (the obvious shortcut) gives a path of
   ## the right length but the wrong nodes.
-  fn walk_back(g: Graph, source: Int, target: Int, _acc: Map(Int, Int), _seen: Map(Int, Bool)) -> Option(List(Int)) =
+  local fn walk_back(g: Graph, source: Int, target: Int, _acc: Map(Int, Int), _seen: Map(Int, Bool)) -> Option(List(Int)) =
     let dists: Map(Int, Int) = shortest_paths(g, source)
     match Std.Map.has_key(dists, target)
       true  -> Some(rebuild(g, source, target, dists, []))
@@ -526,7 +526,7 @@ mod Yog.Pathfinding
 
   ## Rebuild the path by repeatedly taking the predecessor that shortens the
   ## distance by exactly the edge weight.
-  fn rebuild(g: Graph, source: Int, node: Int, dists: Map(Int, Int), acc: List(Int)) -> List(Int) = match node == source
+  local fn rebuild(g: Graph, source: Int, node: Int, dists: Map(Int, Int), acc: List(Int)) -> List(Int) = match node == source
     true ->
       [source | acc]
     false ->
@@ -537,13 +537,13 @@ mod Yog.Pathfinding
   ## The predecessor of `node` that lies on a shortest path from the source.
   ##
   ## A predecessor `p` qualifies when `dist[p] + w(p, node) == dist[node]`.
-  fn pick_pred(g: Graph, node: Int, dists: Map(Int, Int)) -> Option(Int) = match Std.Map.fetch(dists, node)
+  local fn pick_pred(g: Graph, node: Int, dists: Map(Int, Int)) -> Option(Int) = match Std.Map.fetch(dists, node)
     None()   -> None()
     Some(dn) -> pick_pred_walk(Std.Map.entries(predecessors(g, node)), dists, dn)
 
   ## Walk the predecessor entries, returning the first that satisfies the
   ## shortest-path condition.
-  fn pick_pred_walk(es: List(Tuple(Int, Int)), dists: Map(Int, Int), dn: Int) -> Option(Int) = match es
+  local fn pick_pred_walk(es: List(Tuple(Int, Int)), dists: Map(Int, Int), dn: Int) -> Option(Int) = match es
     [] ->
       None()
     [e | rest] ->
@@ -571,17 +571,17 @@ mod Yog.Pathfinding
     false -> yen_loop(g, source, target, k, first_path(g, source, target), [])
 
   ## The first path, as a one-element list — or `[]` when unreachable.
-  fn first_path(g: Graph, source: Int, target: Int) -> List(List(Int)) = match shortest_path_nodes(g, source, target)
+  local fn first_path(g: Graph, source: Int, target: Int) -> List(List(Int)) = match shortest_path_nodes(g, source, target)
     [] -> []
     p  -> [p]
 
   ## The Yen loop: `found` is the accepted paths, `candidates` the pending ones.
-  fn yen_loop(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match Std.List.length(found) >= k
+  local fn yen_loop(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match Std.List.length(found) >= k
     true  -> found
     false -> yen_step(g, source, target, k, found, candidates)
 
   ## One Yen step: generate deviations from the last path, then accept the best.
-  fn yen_step(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match found
+  local fn yen_step(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match found
     [] ->
       []
     [last | _] ->
@@ -593,10 +593,10 @@ mod Yog.Pathfinding
           yen_loop(g, source, target, k, Std.List.append(found, [Std.List.head(fresh, [])]), fresh)
 
   ## Generate the deviation candidates from `path`.
-  fn yen_deviations(g: Graph, source: Int, target: Int, path: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = yen_spur_walk(g, source, target, path, path, found, candidates)
+  local fn yen_deviations(g: Graph, source: Int, target: Int, path: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = yen_spur_walk(g, source, target, path, path, found, candidates)
 
   ## Walk the spur positions along `path`.
-  fn yen_spur_walk(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
+  local fn yen_spur_walk(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
     [] ->
       candidates
     [_ | rest] ->
@@ -607,7 +607,7 @@ mod Yog.Pathfinding
   ## The spur node is the head of `todo`. The prefix is `path` up to and
   ## including it. Every accepted path that shares that prefix contributes its
   ## next edge to the blocked set.
-  fn yen_spur_step(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
+  local fn yen_spur_step(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
     [] ->
       candidates
     [spur | _] ->
@@ -619,7 +619,7 @@ mod Yog.Pathfinding
         p  -> add_unique(candidates, p)
 
   ## `path` truncated after `spur`.
-  fn prefix_through(path: List(Int), spur: Int) -> List(Int) = prefix_walk(path, spur, [])
+  local fn prefix_through(path: List(Int), spur: Int) -> List(Int) = prefix_walk(path, spur, [])
 
   ## Walk `path`, collecting nodes up to and including `spur`.
   @total true
@@ -633,7 +633,7 @@ mod Yog.Pathfinding
 
   ## The edges to block: for every accepted path sharing `prefix`, its next
   ## edge after the prefix.
-  fn blocked_edges(found: List(List(Int)), prefix: List(Int)) -> List(Tuple(Int, Int)) = blocked_walk(found, prefix, [])
+  local fn blocked_edges(found: List(List(Int)), prefix: List(Int)) -> List(Tuple(Int, Int)) = blocked_walk(found, prefix, [])
 
   ## Walk the accepted paths, collecting the blocked edges.
   @total true
@@ -673,14 +673,14 @@ mod Yog.Pathfinding
   ##
   ## Runs a Dijkstra over the graph with the blocked edges removed, then
   ## prepends the prefix.
-  fn spur_shortest(g: Graph, spur: Int, target: Int, blocked: List(Tuple(Int, Int)), prefix: List(Int)) -> List(Int) =
+  local fn spur_shortest(g: Graph, spur: Int, target: Int, blocked: List(Tuple(Int, Int)), prefix: List(Int)) -> List(Int) =
     let g2 = remove_blocked(g, blocked)
     match shortest_path_nodes(g2, spur, target)
       [] -> []
       p  -> Std.List.append(prefix, Std.List.drop(p, 1))
 
   ## A copy of `g` with the blocked edges removed.
-  fn remove_blocked(g: Graph, blocked: List(Tuple(Int, Int))) -> Graph = blocked_remove_walk(blocked, g)
+  local fn remove_blocked(g: Graph, blocked: List(Tuple(Int, Int))) -> Graph = blocked_remove_walk(blocked, g)
 
   ## Walk the blocked edges, removing each.
   @total true
