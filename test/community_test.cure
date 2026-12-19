@@ -38,3 +38,16 @@ mod Yog.CommunityTest
   fn test_girvan_newman_splits_bridge() -> Unit =
     let comps = girvan_newman(two_triangles(), 2)
     Std.Test.assert_eq(Std.List.length(comps), 2)
+
+  fn test_local_community_finds_triangle() -> Unit =
+    let comm = local_community(two_triangles(), 0)
+    Std.Test.assert_eq(Std.List.length(comm), 3)
+
+  fn test_clique_percolation_k3_finds_two_triangles() -> Unit =
+    let comps = clique_percolation(two_triangles(), 3)
+    Std.Test.assert_eq(Std.List.length(comps), 2)
+
+  fn test_fluid_communities_k2_covers_all() -> Unit =
+    let part = fluid_communities(two_triangles(), 2, 15)
+    Std.Test.assert_eq(Std.Map.size(part), 6)
+    Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)

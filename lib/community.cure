@@ -10,7 +10,7 @@ mod Yog.Community
   ###
 
   use Std.{Map, List}
-  use Yog.{Graph, Connectivity, Pathfinding}
+  use Yog.{Graph, Connectivity, Pathfinding, Property, DisjointSet}
 
   @total true
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
@@ -289,3 +289,212 @@ mod Yog.Community
       pickup
         v > best_v -> pick_max_edge(rest, pair, v)
         else       -> pick_max_edge(rest, best_e, best_v)
+
+  # -- Local Community Detection ----------------------------------------------
+  ## Expand a local community around `seed_node` greedily while adding a
+  ## boundary neighbor improves the internal-to-total edge ratio.
+  fn local_community(g: Graph, seed_node: Int) -> List(Int) = pickup
+    not has_node(g, seed_node) -> []
+    else                       -> local_comm_loop(g, [seed_node], local_ratio(g, [seed_node]))
+
+  local fn local_comm_loop(g: Graph, comm: List(Int), cur_score: Int) -> List(Int) =
+    let boundary: List(Int) = comm_boundary(comm, g, comm, [])
+    local_comm_try(g, comm, cur_score, boundary, -1, cur_score)
+
+  local fn local_comm_try(g: Graph, comm: List(Int), cur_score: Int, boundary: List(Int), best_v: Int, best_score: Int) -> List(Int) = match boundary
+    [] ->
+      pickup
+        best_v == -1 -> comm
+        else         -> local_comm_loop(g, [best_v | comm], best_score)
+    [v | rest] ->
+      let sc: Int = local_ratio(g, [v | comm])
+      pickup
+        sc > best_score -> local_comm_try(g, comm, cur_score, rest, v, sc)
+        else            -> local_comm_try(g, comm, cur_score, rest, best_v, best_score)
+
+  @total true
+  local fn comm_boundary(members: List(Int), g: Graph, comm: List(Int), acc: List(Int)) -> List(Int) = match members
+    [] ->
+      acc
+    [u | rest] ->
+      comm_boundary(rest, g, comm, add_boundary_nbrs(Std.Map.keys(neighbors(g, u)), comm, acc))
+
+  @total true
+  local fn add_boundary_nbrs(nbrs: List(Int), comm: List(Int), acc: List(Int)) -> List(Int) = match nbrs
+    [] ->
+      acc
+    [v | rest] ->
+      pickup
+        in_list(comm, v) or in_list(acc, v) -> add_boundary_nbrs(rest, comm, acc)
+        else                                -> add_boundary_nbrs(rest, comm, [v | acc])
+
+  ## Internal-edge density ratio `* 1000`: `internal_edges * 1000 / total_incident_edges`.
+  @total true
+  local fn local_ratio(g: Graph, comm: List(Int)) -> Int =
+    let counts: Tuple(Int, Int) = count_comm_edges(comm, g, comm, 0, 0)
+    ratio_from_counts(counts)
+
+  @total true
+  local fn ratio_from_counts(c: Tuple(Int, Int)) -> Int = match c
+    %[internal, total] ->
+      pickup
+        total == 0 -> 0
+        else       -> internal * 1000 / total
+
+  @total true
+  local fn count_comm_edges(members: List(Int), g: Graph, comm: List(Int), internal: Int, total: Int) -> Tuple(Int, Int) = match members
+    [] ->
+      %[internal, total]
+    [u | rest] ->
+      count_comm_after(rest, g, comm, count_u_nbrs(Std.Map.keys(neighbors(g, u)), comm, internal, total))
+
+  @total true
+  local fn count_comm_after(rest: List(Int), g: Graph, comm: List(Int), c: Tuple(Int, Int)) -> Tuple(Int, Int) = match c
+    %[i2, t2] -> count_comm_edges(rest, g, comm, i2, t2)
+
+  @total true
+  local fn count_u_nbrs(nbrs: List(Int), comm: List(Int), internal: Int, total: Int) -> Tuple(Int, Int) = match nbrs
+    [] ->
+      %[internal, total]
+    [v | rest] ->
+      pickup
+        in_list(comm, v) -> count_u_nbrs(rest, comm, internal + 1, total + 1)
+        else             -> count_u_nbrs(rest, comm, internal, total + 1)
+
+  # -- Clique Percolation Method (CPM) ----------------------------------------
+  ## Overlapping community detection via k-clique percolation.
+  ## Merges maximal cliques of size >= `k` that share at least `k - 1` nodes.
+  fn clique_percolation(g: Graph, k: Int) -> List(List(Int)) =
+    let big_cliques: List(List(Int)) = filter_cliques_ge(maximal_cliques(g), k)
+    let n: Int = Std.List.length(big_cliques)
+    pickup
+      n == 0 ->
+        []
+      else ->
+        let ds0: DisjointSet = cpm_init_ds(0, n, new_ds())
+        let ds1: DisjointSet = cpm_merge_pairs(big_cliques, 0, k - 1, ds0)
+        cpm_collect_groups(to_sets(ds1), big_cliques)
+
+  @total true
+  local fn filter_cliques_ge(cs: List(List(Int)), k: Int) -> List(List(Int)) = match cs
+    [] ->
+      []
+    [c | rest] ->
+      pickup
+        Std.List.length(c) >= k -> [c | filter_cliques_ge(rest, k)]
+        else                    -> filter_cliques_ge(rest, k)
+
+  local fn cpm_init_ds(i: Int, n: Int, ds: DisjointSet) -> DisjointSet = pickup
+    i >= n -> ds
+    else   -> cpm_init_ds(i + 1, n, make_set(ds, i))
+
+  local fn cpm_merge_pairs(cs: List(List(Int)), i: Int, min_shared: Int, ds: DisjointSet) -> DisjointSet = match cs
+    [] ->
+      ds
+    [c | rest] ->
+      cpm_merge_pairs(rest, i + 1, min_shared, cpm_merge_inner(c, i, rest, i + 1, min_shared, ds))
+
+  local fn cpm_merge_inner(c1: List(Int), i: Int, rest: List(List(Int)), j: Int, min_shared: Int, ds: DisjointSet) -> DisjointSet = match rest
+    [] ->
+      ds
+    [c2 | more] ->
+      pickup
+        shared_count(c1, c2, 0) >= min_shared ->
+          cpm_merge_inner(c1, i, more, j + 1, min_shared, union_sets(ds, i, j))
+        else ->
+          cpm_merge_inner(c1, i, more, j + 1, min_shared, ds)
+
+  @total true
+  local fn shared_count(a: List(Int), b: List(Int), acc: Int) -> Int = match a
+    [] ->
+      acc
+    [x | rest] ->
+      pickup
+        in_list(b, x) -> shared_count(rest, b, acc + 1)
+        else          -> shared_count(rest, b, acc)
+
+  @total true
+  local fn cpm_collect_groups(idx_groups: List(List(Int)), cliques: List(List(Int))) -> List(List(Int)) = match idx_groups
+    []            -> []
+    [idxs | rest] -> [cpm_union_cliques(idxs, cliques, []) | cpm_collect_groups(rest, cliques)]
+
+  @total true
+  local fn cpm_union_cliques(idxs: List(Int), cliques: List(List(Int)), acc: List(Int)) -> List(Int) = match idxs
+    []         -> acc
+    [i | rest] -> cpm_union_cliques(rest, cliques, merge_unique(nth_clique(cliques, i), acc))
+
+  @total true
+  local fn nth_clique(cs: List(List(Int)), idx: Int) -> List(Int) = match cs
+    [] ->
+      []
+    [c | rest] ->
+      pickup
+        idx <= 0 -> c
+        else     -> nth_clique(rest, idx - 1)
+
+  @total true
+  local fn merge_unique(xs: List(Int), acc: List(Int)) -> List(Int) = match xs
+    [] ->
+      acc
+    [x | rest] ->
+      pickup
+        in_list(acc, x) -> merge_unique(rest, acc)
+        else            -> merge_unique(rest, [x | acc])
+
+  # -- Fluid Communities ------------------------------------------------------
+  ## Density-based fluid community detection into at most `k` communities.
+  fn fluid_communities(g: Graph, k: Int, max_iters: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    pickup
+      k <= 0 or Std.List.length(ids) == 0 ->
+        no_int_map()
+      else ->
+        let part0: Map(Int, Int) = fluid_seed(ids, k, 0, no_int_map())
+        fluid_loop(g, ids, part0, max_iters)
+
+  @total true
+  local fn fluid_seed(ids: List(Int), k: Int, idx: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [v | rest] -> fluid_seed(rest, k, idx + 1, Std.Map.put(acc, v, idx % k))
+
+  local fn fluid_loop(g: Graph, ids: List(Int), part: Map(Int, Int), rem: Int) -> Map(Int, Int) = pickup
+    rem <= 0 -> part
+    else     -> fluid_after(g, ids, fluid_pass(ids, g, part, false), rem)
+
+  local fn fluid_after(g: Graph, ids: List(Int), res: Tuple(Map(Int, Int), Bool), rem: Int) -> Map(Int, Int) = match res
+    %[part2, changed] ->
+      pickup
+        changed -> fluid_loop(g, ids, part2, rem - 1)
+        else    -> part2
+
+  local fn fluid_pass(ids: List(Int), g: Graph, part: Map(Int, Int), changed: Bool) -> Tuple(Map(Int, Int), Bool) = match ids
+    [] ->
+      %[part, changed]
+    [v | rest] ->
+      let sizes: Map(Int, Int) = comm_sizes(Std.Map.values(part), no_int_map())
+      let cur: Int = Std.Map.get_or(part, v, 0)
+      let cur_sz: Int = Std.Map.get_or(sizes, cur, 1)
+      pickup
+        cur_sz <= 1 ->
+          fluid_pass(rest, g, part, changed)
+        else ->
+          let scores: Map(Int, Int) = fluid_scores([v | Std.Map.keys(neighbors(g, v))], part, sizes, no_int_map())
+          let best: Int = pick_top_label(Std.Map.entries(scores), cur, -1)
+          pickup
+            best == cur -> fluid_pass(rest, g, part, changed)
+            else        -> fluid_pass(rest, g, Std.Map.put(part, v, best), true)
+
+  @total true
+  local fn comm_sizes(cs: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match cs
+    []         -> acc
+    [c | rest] -> comm_sizes(rest, Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + 1))
+
+  @total true
+  local fn fluid_scores(nodes: List(Int), part: Map(Int, Int), sizes: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match nodes
+    [] ->
+      acc
+    [u | rest] ->
+      let c: Int = Std.Map.get_or(part, u, 0)
+      let sz: Int = Std.Map.get_or(sizes, c, 1)
+      let density: Int = 1000000 / sz
+      fluid_scores(rest, part, sizes, Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + density))
