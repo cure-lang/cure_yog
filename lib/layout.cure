@@ -1,0 +1,243 @@
+mod Yog.Layout
+  ###
+  2D graph layout algorithms returning integer canvas coordinates (`Point`).
+
+  - **Circular** — nodes placed evenly around a circle of given radius.
+  - **Grid** — nodes placed on a regular 2D lattice.
+  - **Random** — deterministic seeded random placement inside `[0, width) x [0, height)`.
+  - **Shell** — concentric circles for user-specified node shells.
+  - **Multipartite** — vertical columns for layered / multipartite graphs.
+  - **Spring (Fruchterman-Reingold)** — force-directed iterative layout.
+  ###
+
+  use Std.{Map, List}
+  use Yog.Graph
+
+  ## A 2D coordinate on an integer canvas.
+  rec Point
+    x: Int
+    y: Int
+
+  @total true
+  local fn no_point_map() -> Map(Int, Point) = Std.Map.new()
+
+  ## Bhaskara I integer approximation of `sin(deg) * 1000` for `deg` in `0..359`.
+  @total true
+  local fn sin_milli(deg: Int) -> Int =
+    let d: Int = norm_deg(deg)
+    pickup
+      d <= 180 -> bhaskara_sin(d)
+      else     -> -bhaskara_sin(d - 180)
+
+  ## `cos(deg) * 1000` via `sin(deg + 90)`.
+  @total true
+  local fn cos_milli(deg: Int) -> Int = sin_milli(deg + 90)
+
+  @total true
+  local fn norm_deg(deg: Int) -> Int =
+    let r: Int = deg % 360
+    pickup
+      r < 0 -> r + 360
+      else  -> r
+
+  @total true
+  local fn bhaskara_sin(d: Int) -> Int =
+    let p: Int = d * (180 - d)
+    4000 * p / (40500 - p)
+
+  # -- Circular layout --------------------------------------------------------
+  ## Place all nodes evenly around a circle of radius `radius` centered at `(0, 0)`.
+  @total true
+  fn circular(g: Graph, radius: Int) -> Map(Int, Point) =
+    let ids: List(Int) = node_ids(g)
+    let n: Int = Std.List.length(ids)
+    circular_walk(ids, 0, n, radius, no_point_map())
+
+  @total true
+  local fn circular_walk(ids: List(Int), i: Int, n: Int, radius: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      let deg: Int = i * 360 / n
+      let pt: Point = Point{x: radius * cos_milli(deg) / 1000, y: radius * sin_milli(deg) / 1000}
+      circular_walk(rest, i + 1, n, radius, Std.Map.put(acc, v, pt))
+
+  # -- Grid layout ------------------------------------------------------------
+  ## Place nodes on a grid with `cols` columns and `spacing` between cells.
+  @total true
+  fn grid_layout(g: Graph, cols: Int, spacing: Int) -> Map(Int, Point) =
+    let c: Int = max_one(cols)
+    grid_walk(node_ids(g), 0, c, spacing, no_point_map())
+
+  @total true
+  local fn max_one(x: Int) -> Int = pickup
+    x < 1 -> 1
+    else  -> x
+
+  @total true
+  local fn grid_walk(ids: List(Int), i: Int, cols: Int, spacing: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      let pt: Point = Point{x: i % cols * spacing, y: i / cols * spacing}
+      grid_walk(rest, i + 1, cols, spacing, Std.Map.put(acc, v, pt))
+
+  # -- Random layout ----------------------------------------------------------
+  ## Deterministic seeded random placement in `[0, width) x [0, height)`.
+  @total true
+  fn random_layout(g: Graph, width: Int, height: Int, seed: Int) -> Map(Int, Point) = rand_walk(node_ids(g), max_one(width), max_one(height), seed, no_point_map())
+
+  @total true
+  local fn next_rand(seed: Int) -> Int = abs_int((seed * 1103515245 + 12345) % 2147483647)
+
+  @total true
+  local fn abs_int(x: Int) -> Int = pickup
+    x < 0 -> -x
+    else  -> x
+
+  @total true
+  local fn rand_walk(ids: List(Int), w: Int, h: Int, seed: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      let s1: Int = next_rand(seed)
+      let s2: Int = next_rand(s1)
+      rand_walk(rest, w, h, s2, Std.Map.put(acc, v, Point{x: s1 % w, y: s2 % h}))
+
+  # -- Shell layout -----------------------------------------------------------
+  ## Place node groups on concentric circles with radii `radius_step, 2*radius_step, ...`.
+  @total true
+  fn shell_layout(shells: List(List(Int)), radius_step: Int) -> Map(Int, Point) = shell_walk(shells, 1, radius_step, no_point_map())
+
+  @total true
+  local fn shell_walk(shells: List(List(Int)), ring: Int, step: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match shells
+    [] ->
+      acc
+    [group | rest] ->
+      let n: Int = Std.List.length(group)
+      pickup
+        n == 0 -> shell_walk(rest, ring + 1, step, acc)
+        else   -> shell_walk(rest, ring + 1, step, circular_walk(group, 0, n, ring * step, acc))
+
+  # -- Multipartite layout ----------------------------------------------------
+  ## Place layered node groups into vertical columns spaced by `x_step` and `y_step`.
+  @total true
+  fn multipartite_layout(layers: List(List(Int)), x_step: Int, y_step: Int) -> Map(Int, Point) = mp_walk(layers, 0, x_step, y_step, no_point_map())
+
+  @total true
+  local fn mp_walk(layers: List(List(Int)), col: Int, x_step: Int, y_step: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match layers
+    [] ->
+      acc
+    [layer | rest] ->
+      mp_walk(rest, col + 1, x_step, y_step, mp_col(layer, col * x_step, 0, y_step, acc))
+
+  @total true
+  local fn mp_col(nodes: List(Int), x: Int, row: Int, y_step: Int, acc: Map(Int, Point)) -> Map(Int, Point) = match nodes
+    []         -> acc
+    [v | rest] -> mp_col(rest, x, row + 1, y_step, Std.Map.put(acc, v, Point{x: x, y: row * y_step}))
+
+  # -- Spring (Fruchterman-Reingold) layout -----------------------------------
+  ## Force-directed layout on a `width x height` canvas.
+  fn spring_layout(g: Graph, width: Int, height: Int, iterations: Int, seed: Int) -> Map(Int, Point) =
+    let ids: List(Int) = node_ids(g)
+    let n: Int = Std.List.length(ids)
+    pickup
+      n == 0 ->
+        no_point_map()
+      else ->
+        let w: Int = max_one(width)
+        let h: Int = max_one(height)
+        let k: Int = max_one(isqrt(w * h / n))
+        let pos0: Map(Int, Point) = random_layout(g, w, h, seed)
+        spring_iter(g, ids, pos0, w, h, k, iterations, max_one(w / 10))
+
+  local fn isqrt(n: Int) -> Int = pickup
+    n <= 0 -> 0
+    else   -> isqrt_walk(1, n)
+
+  local fn isqrt_walk(i: Int, n: Int) -> Int = pickup
+    i * i > n -> i - 1
+    else      -> isqrt_walk(i + 1, n)
+
+  local fn spring_iter(g: Graph, ids: List(Int), pos: Map(Int, Point), w: Int, h: Int, k: Int, iters: Int, temp: Int) -> Map(Int, Point) = pickup
+    iters <= 0 ->
+      pos
+    else ->
+      let disp1: Map(Int, Point) = repulse_all(ids, ids, pos, k, zero_disp(ids, no_point_map()))
+      let disp2: Map(Int, Point) = attract_all(edges(g), pos, k, disp1)
+      let pos2: Map(Int, Point) = apply_disp(ids, pos, disp2, w, h, max_one(temp))
+      spring_iter(g, ids, pos2, w, h, k, iters - 1, max_one(temp * 9 / 10))
+
+  @total true
+  local fn zero_disp(ids: List(Int), acc: Map(Int, Point)) -> Map(Int, Point) = match ids
+    []         -> acc
+    [v | rest] -> zero_disp(rest, Std.Map.put(acc, v, Point{x: 0, y: 0}))
+
+  local fn repulse_all(all: List(Int), todo: List(Int), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match todo
+    []         -> disp
+    [v | rest] -> repulse_all(all, rest, pos, k, repulse_one(v, all, pos, k, disp))
+
+  local fn repulse_one(v: Int, others: List(Int), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match others
+    [] ->
+      disp
+    [u | rest] ->
+      pickup
+        u == v ->
+          repulse_one(v, rest, pos, k, disp)
+        else ->
+          let pv: Point = get_pt(pos, v)
+          let pu: Point = get_pt(pos, u)
+          let dx: Int = pv.x - pu.x
+          let dy: Int = pv.y - pu.y
+          let dist: Int = max_one(isqrt(dx * dx + dy * dy))
+          let force: Int = k * k / dist
+          let dv: Point = get_pt(disp, v)
+          let nv: Point = Point{x: dv.x + dx * force / dist, y: dv.y + dy * force / dist}
+          repulse_one(v, rest, pos, k, Std.Map.put(disp, v, nv))
+
+  local fn attract_all(es: List(Tuple(Int, Int, Int)), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match es
+    []         -> disp
+    [e | rest] -> attract_all(rest, pos, k, attract_one(e, pos, k, disp))
+
+  local fn attract_one(e: Tuple(Int, Int, Int), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match e
+    %[u, v, _w] ->
+      let pu: Point = get_pt(pos, u)
+      let pv: Point = get_pt(pos, v)
+      let dx: Int = pu.x - pv.x
+      let dy: Int = pu.y - pv.y
+      let dist: Int = max_one(isqrt(dx * dx + dy * dy))
+      let force: Int = dist * dist / k
+      let fx: Int = dx * force / dist
+      let fy: Int = dy * force / dist
+      let du: Point = get_pt(disp, u)
+      let dv: Point = get_pt(disp, v)
+      let disp1: Map(Int, Point) = Std.Map.put(disp, u, Point{x: du.x - fx, y: du.y - fy})
+      Std.Map.put(disp1, v, Point{x: dv.x + fx, y: dv.y + fy})
+
+  local fn apply_disp(ids: List(Int), pos: Map(Int, Point), disp: Map(Int, Point), w: Int, h: Int, temp: Int) -> Map(Int, Point) = match ids
+    [] ->
+      pos
+    [v | rest] ->
+      let p: Point = get_pt(pos, v)
+      let d: Point = get_pt(disp, v)
+      let mag: Int = max_one(isqrt(d.x * d.x + d.y * d.y))
+      let step: Int = min_int(mag, temp)
+      let nx: Int = clamp_int(p.x + d.x * step / mag, 0, w)
+      let ny: Int = clamp_int(p.y + d.y * step / mag, 0, h)
+      apply_disp(rest, Std.Map.put(pos, v, Point{x: nx, y: ny}), disp, w, h, temp)
+
+  @total true
+  local fn get_pt(m: Map(Int, Point), k: Int) -> Point = match Std.Map.fetch(m, k)
+    None()  -> Point{x: 0, y: 0}
+    Some(p) -> p
+
+  @total true
+  local fn min_int(a: Int, b: Int) -> Int = pickup
+    a < b -> a
+    else  -> b
+
+  @total true
+  local fn clamp_int(x: Int, lo: Int, hi: Int) -> Int = pickup
+    x < lo -> lo
+    x > hi -> hi
+    else   -> x

@@ -1,0 +1,50 @@
+mod Yog.LayoutTest
+  ###
+  Tests for `Yog.Layout`.
+  ###
+
+  use Std.{Test, Map}
+  use Yog.{Graph, Generator, Layout}
+
+  fn test_circular_covers_all_nodes() -> Unit =
+    let pts = circular(cycle(4), 100)
+    Std.Test.assert_eq(Std.Map.size(pts), 4)
+
+  fn test_circular_first_point_on_radius() -> Unit =
+    let pts = circular(cycle(4), 100)
+    match Std.Map.fetch(pts, 0)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert_eq(p.x, 100)
+
+  fn test_grid_layout_positions() -> Unit =
+    let pts = grid_layout(path(4), 2, 10)
+    Std.Test.assert_eq(Std.Map.size(pts), 4)
+    match Std.Map.fetch(pts, 3)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert_eq(p.x + p.y, 20)
+
+  fn test_random_layout_in_bounds() -> Unit =
+    let pts = random_layout(complete(5), 200, 100, 42)
+    Std.Test.assert_eq(Std.Map.size(pts), 5)
+    match Std.Map.fetch(pts, 0)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert(p.x >= 0 and p.x < 200 and p.y >= 0 and p.y < 100)
+
+  fn test_shell_layout_covers_all() -> Unit =
+    let pts = shell_layout([[0], [1, 2, 3]], 50)
+    Std.Test.assert_eq(Std.Map.size(pts), 4)
+
+  fn test_multipartite_layout_columns() -> Unit =
+    let pts = multipartite_layout([[0, 1], [2, 3]], 100, 20)
+    match Std.Map.fetch(pts, 2)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert_eq(p.x, 100)
+
+  fn test_spring_layout_in_bounds() -> Unit =
+    let pts = spring_layout(cycle(5), 200, 200, 15, 7)
+    Std.Test.assert_eq(Std.Map.size(pts), 5)
+    match Std.Map.fetch(pts, 0)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert(p.x >= 0 and p.x <= 200 and p.y >= 0 and p.y <= 200)
+
+  fn test_spring_layout_empty() -> Unit = Std.Test.assert_eq(Std.Map.size(spring_layout(undirected(), 100, 100, 10, 1)), 0)

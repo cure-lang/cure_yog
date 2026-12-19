@@ -1,0 +1,330 @@
+mod Yog.Generator.Random
+  ###
+  Deterministic seeded random graph and maze generators.
+
+  Uses a pure linear congruential generator (LCG) so every model is 100%
+  reproducible from its `seed` parameter:
+
+  - **Erdos-Renyi `G(n, p)`** (`erdos_renyi/3`) and **`G(n, m)`** (`erdos_renyi_gnm/3`)
+  - **Barabasi-Albert** preferential attachment (`barabasi_albert/3`)
+  - **Watts-Strogatz** small-world network (`watts_strogatz/4`)
+  - **Stochastic Block Model** (`sbm/4`)
+  - **Randomized DFS Maze** on a 2D grid (`maze_grid/3`)
+  ###
+
+  use Std.{Map, List}
+  use Yog.Graph
+
+  # -- Pure LCG PRNG ----------------------------------------------------------
+  @total true
+  local fn next_rand(seed: Int) -> Int = abs_int((seed * 1103515245 + 12345) % 2147483647)
+
+  @total true
+  local fn abs_int(x: Int) -> Int = pickup
+    x < 0 -> -x
+    else  -> x
+
+  @total true
+  local fn rand_bounded(seed: Int, bound: Int) -> Tuple(Int, Int) =
+    let s2: Int = next_rand(seed)
+    pickup
+      bound <= 1 -> %[0, s2]
+      else       -> %[s2 % bound, s2]
+
+  local fn add_n_nodes(i: Int, n: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> add_n_nodes(i + 1, n, add_node(g, i, i))
+
+  # -- Erdos-Renyi G(n, p) ----------------------------------------------------
+  ## Random undirected graph on `n` nodes where each edge is included with
+  ## probability `p_milli / 1000` (0..1000).
+  fn erdos_renyi(n: Int, p_milli: Int, seed: Int) -> Graph =
+    let base: Graph = add_n_nodes(0, n, undirected())
+    er_outer(0, n, p_milli, seed, base)
+
+  local fn er_outer(i: Int, n: Int, p_milli: Int, seed: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> er_after_inner(i, n, p_milli, er_inner(i, i + 1, n, p_milli, seed, g))
+
+  local fn er_after_inner(i: Int, n: Int, p_milli: Int, res: Tuple(Graph, Int)) -> Graph = match res
+    %[g2, s2] -> er_outer(i + 1, n, p_milli, s2, g2)
+
+  local fn er_inner(i: Int, j: Int, n: Int, p_milli: Int, seed: Int, g: Graph) -> Tuple(Graph, Int) = pickup
+    j >= n ->
+      %[g, seed]
+    else ->
+      let s2: Int = next_rand(seed)
+      let r: Int = s2 % 1000
+      pickup
+        r < p_milli -> er_inner(i, j + 1, n, p_milli, s2, add_edge(g, i, j, 1))
+        else        -> er_inner(i, j + 1, n, p_milli, s2, g)
+
+  # -- Erdos-Renyi G(n, m) ----------------------------------------------------
+  ## Random undirected graph on `n` nodes with exactly `m` distinct edges
+  ## (clamped to `n * (n - 1) / 2`).
+  fn erdos_renyi_gnm(n: Int, m: Int, seed: Int) -> Graph =
+    let max_e: Int = n * (n - 1) / 2
+    let target: Int = clamp_nonneg(m, max_e)
+    gnm_loop(n, target, seed, add_n_nodes(0, n, undirected()), 0)
+
+  @total true
+  local fn clamp_nonneg(x: Int, hi: Int) -> Int = pickup
+    x < 0  -> 0
+    x > hi -> hi
+    else   -> x
+
+  local fn gnm_loop(n: Int, target: Int, seed: Int, g: Graph, added: Int) -> Graph = pickup
+    added >= target or n < 2 ->
+      g
+    else ->
+      let s1: Int = next_rand(seed)
+      let u: Int = s1 % n
+      let s2: Int = next_rand(s1)
+      let v: Int = s2 % n
+      pickup
+        u == v ->
+          gnm_loop(n, target, s2, g, added)
+        else ->
+          match edge_weight(g, u, v)
+            Some(_) -> gnm_loop(n, target, s2, g, added)
+            None()  -> gnm_loop(n, target, s2, add_edge(g, u, v, 1), added + 1)
+
+  # -- Barabasi-Albert preferential attachment --------------------------------
+  ## Scale-free undirected graph on `n` nodes where each new node attaches to
+  ## `m` existing nodes with probability proportional to degree.
+  fn barabasi_albert(n: Int, m: Int, seed: Int) -> Graph = pickup
+    n <= 0 ->
+      undirected()
+    m <= 0 ->
+      add_n_nodes(0, n, undirected())
+    else ->
+      let m0: Int = min_int(n, m + 1)
+      let init: Tuple(Graph, List(Int)) = ba_init_clique(m0)
+      ba_start(m0, n, m, seed, init)
+
+  @total true
+  local fn min_int(a: Int, b: Int) -> Int = pickup
+    a < b -> a
+    else  -> b
+
+  local fn ba_start(next_node: Int, n: Int, m: Int, seed: Int, init: Tuple(Graph, List(Int))) -> Graph = match init
+    %[g, stubs] -> ba_grow(next_node, n, m, seed, g, stubs)
+
+  local fn ba_init_clique(m0: Int) -> Tuple(Graph, List(Int)) = ba_clique_outer(0, m0, add_n_nodes(0, m0, undirected()), [])
+
+  local fn ba_clique_outer(i: Int, m0: Int, g: Graph, stubs: List(Int)) -> Tuple(Graph, List(Int)) = pickup
+    i >= m0 -> %[g, stubs]
+    else    -> ba_clique_after(i, m0, ba_clique_inner(i, i + 1, m0, g, stubs))
+
+  local fn ba_clique_after(i: Int, m0: Int, res: Tuple(Graph, List(Int))) -> Tuple(Graph, List(Int)) = match res
+    %[g2, s2] -> ba_clique_outer(i + 1, m0, g2, s2)
+
+  local fn ba_clique_inner(i: Int, j: Int, m0: Int, g: Graph, stubs: List(Int)) -> Tuple(Graph, List(Int)) = pickup
+    j >= m0 -> %[g, stubs]
+    else    -> ba_clique_inner(i, j + 1, m0, add_edge(g, i, j, 1), [i, j | stubs])
+
+  local fn ba_grow(v: Int, n: Int, m: Int, seed: Int, g: Graph, stubs: List(Int)) -> Graph = pickup
+    v >= n -> g
+    else   -> ba_after_attach(v, n, m, ba_attach(v, m, seed, add_node(g, v, v), stubs, []))
+
+  local fn ba_after_attach(v: Int, n: Int, m: Int, res: Tuple(Graph, List(Int), Int)) -> Graph = match res
+    %[g2, stubs2, s2] -> ba_grow(v + 1, n, m, s2, g2, stubs2)
+
+  local fn ba_attach(v: Int, rem: Int, seed: Int, g: Graph, stubs: List(Int), chosen: List(Int)) -> Tuple(Graph, List(Int), Int) = pickup
+    rem <= 0 ->
+      %[g, stubs, seed]
+    else ->
+      let len: Int = Std.List.length(stubs)
+      pickup
+        len == 0 ->
+          %[g, stubs, seed]
+        else ->
+          let s2: Int = next_rand(seed)
+          let target: Int = nth_or(stubs, s2 % len, 0)
+          pickup
+            in_list(chosen, target) ->
+              ba_attach(v, rem, s2, g, stubs, chosen)
+            else ->
+              ba_attach(v, rem - 1, s2, add_edge(g, v, target, 1), [v, target | stubs], [target | chosen])
+
+  @total true
+  local fn nth_or(xs: List(Int), idx: Int, fallback: Int) -> Int = match xs
+    [] ->
+      fallback
+    [h | t] ->
+      pickup
+        idx <= 0 -> h
+        else     -> nth_or(t, idx - 1, fallback)
+
+  @total true
+  local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
+
+  # -- Watts-Strogatz small-world network -------------------------------------
+  ## Small-world undirected graph on `n` nodes with mean degree `k` (even) and
+  ## rewiring probability `beta_milli / 1000`.
+  fn watts_strogatz(n: Int, k: Int, beta_milli: Int, seed: Int) -> Graph =
+    let half_k: Int = k / 2
+    let base: Graph = ws_ring(0, n, half_k, add_n_nodes(0, n, undirected()))
+    ws_rewire_outer(0, n, half_k, beta_milli, seed, base)
+
+  local fn ws_ring(i: Int, n: Int, half_k: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> ws_ring(i + 1, n, half_k, ws_ring_node(i, 1, half_k, n, g))
+
+  local fn ws_ring_node(i: Int, d: Int, half_k: Int, n: Int, g: Graph) -> Graph = pickup
+    d > half_k -> g
+    else       -> ws_ring_node(i, d + 1, half_k, n, add_edge(g, i, (i + d) % n, 1))
+
+  local fn ws_rewire_outer(i: Int, n: Int, half_k: Int, beta_milli: Int, seed: Int, g: Graph) -> Graph = pickup
+    i >= n ->
+      g
+    else ->
+      ws_rewire_after(i, n, half_k, beta_milli, ws_rewire_node(i, 1, half_k, n, beta_milli, seed, g))
+
+  local fn ws_rewire_after(i: Int, n: Int, half_k: Int, beta_milli: Int, res: Tuple(Graph, Int)) -> Graph = match res
+    %[g2, s2] -> ws_rewire_outer(i + 1, n, half_k, beta_milli, s2, g2)
+
+  local fn ws_rewire_node(i: Int, d: Int, half_k: Int, n: Int, beta_milli: Int, seed: Int, g: Graph) -> Tuple(Graph, Int) = pickup
+    d > half_k ->
+      %[g, seed]
+    else ->
+      let s1: Int = next_rand(seed)
+      pickup
+        s1 % 1000 >= beta_milli ->
+          ws_rewire_node(i, d + 1, half_k, n, beta_milli, s1, g)
+        else ->
+          let old_j: Int = (i + d) % n
+          let s2: Int = next_rand(s1)
+          let new_j: Int = s2 % n
+          pickup
+            new_j == i ->
+              ws_rewire_node(i, d + 1, half_k, n, beta_milli, s2, g)
+            else ->
+              match edge_weight(g, i, new_j)
+                Some(_) ->
+                  ws_rewire_node(i, d + 1, half_k, n, beta_milli, s2, g)
+                None() ->
+                  ws_rewire_node(i, d + 1, half_k, n, beta_milli, s2, add_edge(remove_edge(g, i, old_j), i, new_j, 1))
+
+  # -- Stochastic Block Model (SBM) -------------------------------------------
+  ## Community-structured undirected graph with block sizes `block_sizes`,
+  ## intra-block edge probability `p_in_milli / 1000`, and inter-block
+  ## probability `p_out_milli / 1000`.
+  fn sbm(block_sizes: List(Int), p_in_milli: Int, p_out_milli: Int, seed: Int) -> Graph =
+    let labels: Map(Int, Int) = sbm_labels(block_sizes, 0, 0, no_int_map())
+    let n: Int = Std.Map.size(labels)
+    sbm_outer(0, n, labels, p_in_milli, p_out_milli, seed, add_n_nodes(0, n, undirected()))
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  local fn sbm_labels(sizes: List(Int), block_id: Int, next_v: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match sizes
+    [] ->
+      acc
+    [sz | rest] ->
+      sbm_labels(rest, block_id + 1, next_v + sz, sbm_fill_block(next_v, next_v + sz, block_id, acc))
+
+  local fn sbm_fill_block(cur: Int, stop: Int, block_id: Int, acc: Map(Int, Int)) -> Map(Int, Int) = pickup
+    cur >= stop -> acc
+    else        -> sbm_fill_block(cur + 1, stop, block_id, Std.Map.put(acc, cur, block_id))
+
+  local fn sbm_outer(i: Int, n: Int, labels: Map(Int, Int), p_in: Int, p_out: Int, seed: Int, g: Graph) -> Graph = pickup
+    i >= n ->
+      g
+    else ->
+      sbm_after_inner(i, n, labels, p_in, p_out, sbm_inner(i, i + 1, n, labels, p_in, p_out, seed, g))
+
+  local fn sbm_after_inner(i: Int, n: Int, labels: Map(Int, Int), p_in: Int, p_out: Int, res: Tuple(Graph, Int)) -> Graph = match res
+    %[g2, s2] -> sbm_outer(i + 1, n, labels, p_in, p_out, s2, g2)
+
+  local fn sbm_inner(i: Int, j: Int, n: Int, labels: Map(Int, Int), p_in: Int, p_out: Int, seed: Int, g: Graph) -> Tuple(Graph, Int) = pickup
+    j >= n ->
+      %[g, seed]
+    else ->
+      let same: Bool = Std.Map.get_or(labels, i, 0) == Std.Map.get_or(labels, j, 1)
+      let prob: Int = pick_prob(same, p_in, p_out)
+      let s2: Int = next_rand(seed)
+      pickup
+        s2 % 1000 < prob -> sbm_inner(i, j + 1, n, labels, p_in, p_out, s2, add_edge(g, i, j, 1))
+        else             -> sbm_inner(i, j + 1, n, labels, p_in, p_out, s2, g)
+
+  @total true
+  local fn pick_prob(same: Bool, p_in: Int, p_out: Int) -> Int = pickup
+    same -> p_in
+    else -> p_out
+
+  # -- Randomized DFS Maze on a 2D Grid ---------------------------------------
+  ## A perfect maze (spanning tree) on a `rows x cols` grid using randomized DFS.
+  fn maze_grid(rows: Int, cols: Int, seed: Int) -> Graph = pickup
+    rows <= 0 or cols <= 0 ->
+      undirected()
+    else ->
+      let n: Int = rows * cols
+      let base: Graph = add_n_nodes(0, n, undirected())
+      maze_extract(maze_dfs(0, rows, cols, seed, Std.Map.put(no_int_map(), 0, 1), base))
+
+  @total true
+  local fn maze_extract(res: Tuple(Graph, Map(Int, Int), Int)) -> Graph = match res
+    %[g, _vis, _s] -> g
+
+  local fn maze_dfs(cell: Int, rows: Int, cols: Int, seed: Int, vis: Map(Int, Int), g: Graph) -> Tuple(Graph, Map(Int, Int), Int) =
+    let nbrs: List(Int) = grid_neighbors(cell, rows, cols)
+    maze_visit_shuffled(cell, rows, cols, shuffle_ints(nbrs, seed), vis, g)
+
+  local fn maze_visit_shuffled(cell: Int, rows: Int, cols: Int, shuf: Tuple(List(Int), Int), vis: Map(Int, Int), g: Graph) -> Tuple(Graph, Map(Int, Int), Int) = match shuf
+    %[order, s2] -> maze_walk_nbrs(cell, order, rows, cols, s2, vis, g)
+
+  local fn maze_walk_nbrs(cell: Int, nbrs: List(Int), rows: Int, cols: Int, seed: Int, vis: Map(Int, Int), g: Graph) -> Tuple(Graph, Map(Int, Int), Int) = match nbrs
+    [] ->
+      %[g, vis, seed]
+    [nxt | rest] ->
+      pickup
+        Std.Map.has_key(vis, nxt) ->
+          maze_walk_nbrs(cell, rest, rows, cols, seed, vis, g)
+        else ->
+          maze_after_child(cell, rest, rows, cols, maze_dfs(nxt, rows, cols, seed, Std.Map.put(vis, nxt, 1), add_edge(g, cell, nxt, 1)))
+
+  local fn maze_after_child(cell: Int, rest: List(Int), rows: Int, cols: Int, res: Tuple(Graph, Map(Int, Int), Int)) -> Tuple(Graph, Map(Int, Int), Int) = match res
+    %[g2, vis2, s2] -> maze_walk_nbrs(cell, rest, rows, cols, s2, vis2, g2)
+
+  @total true
+  local fn grid_neighbors(cell: Int, rows: Int, cols: Int) -> List(Int) =
+    let r: Int = cell / cols
+    let c: Int = cell % cols
+    let a: List(Int) = maybe_cons(r > 0, (r - 1) * cols + c, [])
+    let b: List(Int) = maybe_cons(r + 1 < rows, (r + 1) * cols + c, a)
+    let d: List(Int) = maybe_cons(c > 0, r * cols + (c - 1), b)
+    maybe_cons(c + 1 < cols, r * cols + (c + 1), d)
+
+  @total true
+  local fn maybe_cons(cond: Bool, val: Int, xs: List(Int)) -> List(Int) = pickup
+    cond -> [val | xs]
+    else -> xs
+
+  ## Deterministic Fisher-Yates-like shuffle by random picks.
+  local fn shuffle_ints(xs: List(Int), seed: Int) -> Tuple(List(Int), Int) = shuffle_loop(xs, seed, [])
+
+  local fn shuffle_loop(rem: List(Int), seed: Int, acc: List(Int)) -> Tuple(List(Int), Int) = match rem
+    [] ->
+      %[acc, seed]
+    _ ->
+      let len: Int = Std.List.length(rem)
+      let s2: Int = next_rand(seed)
+      let idx: Int = s2 % len
+      let picked: Int = nth_or(rem, idx, 0)
+      shuffle_loop(remove_at(rem, idx), s2, [picked | acc])
+
+  @total true
+  local fn remove_at(xs: List(Int), idx: Int) -> List(Int) = match xs
+    [] ->
+      []
+    [h | t] ->
+      pickup
+        idx <= 0 -> t
+        else     -> [h | remove_at(t, idx - 1)]

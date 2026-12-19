@@ -1,0 +1,43 @@
+mod Yog.Generator.RandomTest
+  ###
+  Tests for `Yog.Generator.Random`.
+  ###
+
+  use Std.{Test, List}
+  use Yog.{Graph, Property}
+  use Yog.Generator.Random
+
+  fn test_er_node_count() -> Unit = Std.Test.assert_eq(node_count(erdos_renyi(10, 500, 42)), 10)
+
+  fn test_er_p0_has_no_edges() -> Unit = Std.Test.assert_eq(edge_count(erdos_renyi(8, 0, 42)), 0)
+
+  fn test_er_p1000_is_complete() -> Unit = Std.Test.assert(complete(erdos_renyi(5, 1000, 42)))
+
+  fn test_er_deterministic() -> Unit = Std.Test.assert_eq(edge_count(erdos_renyi(10, 400, 7)), edge_count(erdos_renyi(10, 400, 7)))
+
+  fn test_gnm_exact_edge_count() -> Unit =
+    let g = erdos_renyi_gnm(8, 12, 99)
+    Std.Test.assert_eq(edge_count(g), 24)
+
+  fn test_gnm_clamps_to_max() -> Unit =
+    let g = erdos_renyi_gnm(4, 100, 1)
+    Std.Test.assert(complete(g))
+
+  fn test_ba_node_count() -> Unit = Std.Test.assert_eq(node_count(barabasi_albert(12, 2, 17)), 12)
+
+  fn test_ba_is_connected() -> Unit = Std.Test.assert(connected(barabasi_albert(10, 2, 17)))
+
+  fn test_ws_node_and_edge_count() -> Unit =
+    let g = watts_strogatz(10, 4, 200, 13)
+    Std.Test.assert_eq(node_count(g), 10)
+    Std.Test.assert_eq(edge_count(g), 40)
+
+  fn test_sbm_node_count_and_dense_blocks() -> Unit =
+    let g = sbm([4, 4], 1000, 0, 5)
+    Std.Test.assert_eq(node_count(g), 8)
+    Std.Test.assert_eq(edge_count(g), 24)
+
+  fn test_maze_grid_is_tree() -> Unit =
+    let g = maze_grid(4, 4, 123)
+    Std.Test.assert_eq(node_count(g), 16)
+    Std.Test.assert(tree(g))
