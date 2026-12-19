@@ -547,3 +547,56 @@ mod Yog.Property
     let h1: List(Int) = sort_ints(Std.Map.values(wl_hash(g1, rounds)))
     let h2: List(Int) = sort_ints(Std.Map.values(wl_hash(g2, rounds)))
     h1 == h2
+
+  # -- Welsh-Powell & DSATUR graph coloring -----------------------------------
+  ## Welsh-Powell vertex coloring: orders nodes by descending degree before
+  ## greedy color assignment.
+  fn welsh_powell_coloring(g: Graph) -> Map(Int, Int) =
+    let ordered: List(Int) = Std.List.sort_by(node_ids(g), fn(u, v) -> Std.Map.size(neighbors(g, u)) > Std.Map.size(neighbors(g, v)))
+    greedy_color_walk(ordered, g, no_int_map())
+
+  ## DSATUR (Degree of Saturation) vertex coloring: at each step colors the
+  ## uncolored node with the most distinct neighbor colors (tie-breaking by
+  ## highest degree).
+  fn dsatur_coloring(g: Graph) -> Map(Int, Int) = dsatur_loop(node_ids(g), g, no_int_map())
+
+  local fn dsatur_loop(uncolored: List(Int), g: Graph, colors: Map(Int, Int)) -> Map(Int, Int) = match uncolored
+    [] ->
+      colors
+    _ ->
+      let v: Int = pick_dsatur_node(uncolored, g, colors, -1, -1, -1)
+      let used: List(Int) = neighbor_colors(Std.Map.keys(neighbors(g, v)), colors)
+      let c: Int = smallest_missing(0, used)
+      dsatur_loop(drop_int(uncolored, v), g, Std.Map.put(colors, v, c))
+
+  @total true
+  local fn pick_dsatur_node(ids: List(Int), g: Graph, colors: Map(Int, Int), best_v: Int, best_sat: Int, best_deg: Int) -> Int = match ids
+    [] ->
+      best_v
+    [v | rest] ->
+      let nbrs: List(Int) = Std.Map.keys(neighbors(g, v))
+      let sat: Int = count_distinct(neighbor_colors(nbrs, colors), [])
+      let deg: Int = Std.List.length(nbrs)
+      pickup
+        sat > best_sat or sat == best_sat and deg > best_deg ->
+          pick_dsatur_node(rest, g, colors, v, sat, deg)
+        else ->
+          pick_dsatur_node(rest, g, colors, best_v, best_sat, best_deg)
+
+  @total true
+  local fn count_distinct(xs: List(Int), seen: List(Int)) -> Int = match xs
+    [] ->
+      Std.List.length(seen)
+    [x | rest] ->
+      pickup
+        in_int_list(seen, x) -> count_distinct(rest, seen)
+        else                 -> count_distinct(rest, [x | seen])
+
+  @total true
+  local fn drop_int(xs: List(Int), target: Int) -> List(Int) = match xs
+    [] ->
+      []
+    [x | rest] ->
+      pickup
+        x == target -> rest
+        else        -> [x | drop_int(rest, target)]

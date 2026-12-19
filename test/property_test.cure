@@ -167,3 +167,13 @@ mod Yog.PropertyTest
   fn test_wl_equivalent_reflexive() -> Unit = Std.Test.assert(wl_equivalent(cycle4(), cycle4(), 3))
 
   fn test_wl_distinguishes_non_isomorphic() -> Unit = Std.Test.assert(not wl_equivalent(cycle4(), complete_n(4), 3))
+
+  fn test_welsh_powell_covers_all_nodes() -> Unit =
+    let c = welsh_powell_coloring(complete_n(4))
+    Std.Test.assert_eq(Std.Map.size(c), 4)
+
+  fn test_dsatur_colors_cycle4_with_2_colors() -> Unit =
+    let c = dsatur_coloring(cycle4())
+    Std.Test.assert_eq(Std.Map.size(c), 4)
+    Std.Test.assert(Std.Map.get_or(c, 0, -1) != Std.Map.get_or(c, 1, -1))
+    Std.Test.assert(Std.Map.get_or(c, 1, -1) != Std.Map.get_or(c, 2, -1))

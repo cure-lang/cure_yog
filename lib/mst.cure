@@ -420,3 +420,80 @@ mod Yog.MST
               add_cycle_edges(rest, entered, best_in, acc, total)
             Some(e) ->
               add_cycle_edges(rest, entered, best_in, [%[e.orig_u, e.orig_v, e.orig_w] | acc], total + e.orig_w)
+
+  # -- Wilson's uniform random spanning tree ----------------------------------
+  ## Sample a uniform random spanning tree (or forest) of `g` using Wilson's
+  ## loop-erased random walk algorithm with deterministic PRNG `seed`.
+  fn wilson(g: Graph, seed: Int) -> MstResult = match node_ids(g)
+    []            -> empty_result()
+    [root | rest] -> wilson_loop(rest, g, Std.Map.put(no_int_map(), root, 1), seed, [], 0)
+
+  @total true
+  local fn wilson_rand(seed: Int) -> Int =
+    let raw: Int = (seed * 1103515245 + 12345) % 2147483647
+    pickup
+      raw < 0 -> -raw
+      else    -> raw
+
+  @total true
+  local fn wilson_nth(xs: List(Int), idx: Int, fallback: Int) -> Int = match xs
+    [] ->
+      fallback
+    [h | t] ->
+      pickup
+        idx <= 0 -> h
+        else     -> wilson_nth(t, idx - 1, fallback)
+
+  local fn wilson_loop(rem: List(Int), g: Graph, in_tree: Map(Int, Int), seed: Int, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match rem
+    [] ->
+      MstResult{edges: acc, total_weight: total}
+    [v | rest] ->
+      pickup
+        Std.Map.has_key(in_tree, v) ->
+          wilson_loop(rest, g, in_tree, seed, acc, total)
+        Std.Map.size(neighbors(g, v)) == 0 ->
+          wilson_loop(rest, g, Std.Map.put(in_tree, v, 1), seed, acc, total)
+        else ->
+          wilson_after_walk(rest, g, v, wilson_lerw(v, g, in_tree, seed, no_int_map(), 0), in_tree, acc, total)
+
+  ## Loop-erased random walk from `cur` until hitting `in_tree` (bounded steps
+  ## to stay safe on disconnected components).
+  local fn wilson_lerw(cur: Int, g: Graph, in_tree: Map(Int, Int), seed: Int, next_map: Map(Int, Int), steps: Int) -> Tuple(Map(Int, Int), Int, Bool) = pickup
+    Std.Map.has_key(in_tree, cur) ->
+      %[next_map, seed, true]
+    steps > 5000 ->
+      %[next_map, seed, false]
+    else ->
+      let nbrs: List(Int) = Std.Map.keys(neighbors(g, cur))
+      let deg: Int = Std.List.length(nbrs)
+      pickup
+        deg == 0 ->
+          %[next_map, seed, false]
+        else ->
+          let s2: Int = wilson_rand(seed)
+          let nxt: Int = wilson_nth(nbrs, s2 % deg, cur)
+          wilson_lerw(nxt, g, in_tree, s2, Std.Map.put(next_map, cur, nxt), steps + 1)
+
+  local fn wilson_after_walk(rest: List(Int), g: Graph, start: Int, res: Tuple(Map(Int, Int), Int, Bool), in_tree: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match res
+    %[next_map, s2, hit] ->
+      pickup
+        hit ->
+          wilson_after_commit(rest, g, s2, wilson_commit(start, g, next_map, in_tree, acc, total))
+        else ->
+          wilson_loop(rest, g, Std.Map.put(in_tree, start, 1), s2, acc, total)
+
+  local fn wilson_commit(cur: Int, g: Graph, next_map: Map(Int, Int), in_tree: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = pickup
+    Std.Map.has_key(in_tree, cur) ->
+      %[in_tree, acc, total]
+    else ->
+      let nxt: Int = Std.Map.get_or(next_map, cur, cur)
+      let w: Int = wilson_edge_w(g, cur, nxt)
+      wilson_commit(nxt, g, next_map, Std.Map.put(in_tree, cur, 1), [%[cur, nxt, w] | acc], total + w)
+
+  @total true
+  local fn wilson_edge_w(g: Graph, u: Int, v: Int) -> Int = match edge_weight(g, u, v)
+    None()  -> 1
+    Some(w) -> w
+
+  local fn wilson_after_commit(rest: List(Int), g: Graph, s2: Int, res: Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int)) -> MstResult = match res
+    %[in_tree2, acc2, total2] -> wilson_loop(rest, g, in_tree2, s2, acc2, total2)

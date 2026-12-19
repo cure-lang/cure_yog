@@ -332,3 +332,62 @@ mod Yog.Operation
   local fn degrees_of(ids: List(Int), g: Graph, acc: List(Int)) -> List(Int) = match ids
     []          -> acc
     [id | rest] -> degrees_of(rest, g, [Std.Map.size(neighbors(g, id)) | acc])
+
+  # -- Exact Graph Isomorphism (VF2-style backtracking) -----------------------
+  ## Exact graph isomorphism decision procedure.
+  fn vf2_isomorphic(a: Graph, b: Graph) -> Bool = match vf2_mapping(a, b)
+    None()  -> false
+    Some(_) -> true
+
+  ## Find an isomorphism bijection `Map(Int, Int)` from nodes of `a` to nodes
+  ## of `b`, or `None()` if no isomorphism exists.
+  fn vf2_mapping(a: Graph, b: Graph) -> Option(Map(Int, Int)) = pickup
+    not isomorphic(a, b) -> None()
+    else                 -> vf2_search(node_ids(a), node_ids(b), a, b, no_int_map(), no_int_map())
+
+  local fn vf2_search(rem_a: List(Int), all_b: List(Int), a: Graph, b: Graph, map_ab: Map(Int, Int), map_ba: Map(Int, Int)) -> Option(Map(Int, Int)) = match rem_a
+    []         -> Some(map_ab)
+    [u | rest] -> vf2_try_candidates(u, rest, all_b, all_b, a, b, map_ab, map_ba)
+
+  local fn vf2_try_candidates(u: Int, rest_a: List(Int), cands: List(Int), all_b: List(Int), a: Graph, b: Graph, map_ab: Map(Int, Int), map_ba: Map(Int, Int)) -> Option(Map(Int, Int)) = match cands
+    [] ->
+      None()
+    [v | more] ->
+      pickup
+        Std.Map.has_key(map_ba, v) ->
+          vf2_try_candidates(u, rest_a, more, all_b, a, b, map_ab, map_ba)
+        not vf2_feasible(u, v, a, b, map_ab, map_ba) ->
+          vf2_try_candidates(u, rest_a, more, all_b, a, b, map_ab, map_ba)
+        else ->
+          match vf2_search(rest_a, all_b, a, b, Std.Map.put(map_ab, u, v), Std.Map.put(map_ba, v, u))
+            Some(sol) -> Some(sol)
+            None()    -> vf2_try_candidates(u, rest_a, more, all_b, a, b, map_ab, map_ba)
+
+  ## Feasibility check: degree match + adjacency consistency with already-mapped
+  ## nodes in both directions.
+  @total true
+  local fn vf2_feasible(u: Int, v: Int, a: Graph, b: Graph, map_ab: Map(Int, Int), map_ba: Map(Int, Int)) -> Bool = pickup
+    Std.Map.size(neighbors(a, u)) != Std.Map.size(neighbors(b, v)) -> false
+    Std.Map.size(predecessors(a, u)) != Std.Map.size(predecessors(b, v)) -> false
+    else -> vf2_check_mapped(Std.Map.entries(map_ab), u, v, a, b)
+
+  @total true
+  local fn vf2_check_mapped(mapped: List(Tuple(Int, Int)), u: Int, v: Int, a: Graph, b: Graph) -> Bool = match mapped
+    [] ->
+      true
+    [e | rest] ->
+      pickup
+        vf2_pair_consistent(e, u, v, a, b) -> vf2_check_mapped(rest, u, v, a, b)
+        else                               -> false
+
+  @total true
+  local fn vf2_pair_consistent(e: Tuple(Int, Int), u: Int, v: Int, a: Graph, b: Graph) -> Bool = match e
+    %[u2, v2] ->
+      let out_ok: Bool = has_edge(a, u, u2) == has_edge(b, v, v2)
+      let in_ok: Bool = has_edge(a, u2, u) == has_edge(b, v2, v)
+      out_ok and in_ok
+
+  @total true
+  local fn has_edge(g: Graph, from: Int, to: Int) -> Bool = match edge_weight(g, from, to)
+    None()  -> false
+    Some(_) -> true

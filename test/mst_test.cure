@@ -78,3 +78,11 @@ mod Yog.MSTTest
     match edmonds(g, 0)
       None()    -> Std.Test.assert(false)
       Some(res) -> Std.Test.assert_eq(res.total_weight, 0)
+
+  # -- Wilson's uniform random spanning tree ----------------------------------
+  fn test_wilson_spanning_tree_edge_count() -> Unit =
+    let res = wilson(equal_k4(), 42)
+    Std.Test.assert_eq(Std.List.length(res.edges), 3)
+    Std.Test.assert_eq(res.total_weight, 3)
+
+  fn test_wilson_empty() -> Unit = Std.Test.assert_eq(Std.List.length(wilson(undirected(), 1).edges), 0)

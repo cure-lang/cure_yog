@@ -178,3 +178,17 @@ mod Yog.OperationTest
   fn test_degree_sequence_sorted() -> Unit =
     let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(1, 2, 1)
     Std.Test.assert_eq(degree_sequence(g), [0, 1, 2])
+
+  # -- Exact VF2 isomorphism --------------------------------------------------
+  fn test_vf2_isomorphic_relabeled() -> Unit =
+    let a = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    let b = undirected() |> add_node(10, 10) |> add_node(20, 20) |> add_node(30, 30) |> add_edge(20, 30, 1) |> add_edge(30, 10, 1)
+    Std.Test.assert(vf2_isomorphic(a, b))
+
+  ## C6 and K3+K3 share the exact same degree sequence [2,2,2,2,2,2], yet VF2
+  ## distinguishes them.
+  fn test_vf2_distinguishes_c6_and_two_triangles() -> Unit =
+    let c6 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_node(5, 5) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1) |> add_edge(3, 4, 1) |> add_edge(4, 5, 1) |> add_edge(5, 0, 1)
+    let t2 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_node(5, 5) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1) |> add_edge(3, 4, 1) |> add_edge(4, 5, 1) |> add_edge(5, 3, 1)
+    Std.Test.assert(isomorphic(c6, t2))
+    Std.Test.assert(not vf2_isomorphic(c6, t2))
