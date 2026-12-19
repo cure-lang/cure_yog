@@ -1,0 +1,122 @@
+mod Yog.DisjointSet
+  ###
+  Disjoint-Set (Union-Find) data structure with path compression and union by
+  rank.
+
+  Backs Kruskal's and Boruvka's minimum spanning tree algorithms, as well as
+  connectivity and community-merging routines.
+  ###
+
+  use Std.{Map, List}
+
+  ## A disjoint-set forest over `Int` elements.
+  rec DisjointSet
+    parent: Map(Int, Int)
+    rank: Map(Int, Int)
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  ## An empty disjoint-set structure.
+  @total true
+  fn new_ds() -> DisjointSet = DisjointSet{parent: no_int_map(), rank: no_int_map()}
+
+  ## Add `x` as a singleton set if not already present.
+  @total true
+  fn make_set(ds: DisjointSet, x: Int) -> DisjointSet = pickup
+    Std.Map.has_key(ds.parent, x) ->
+      ds
+    else ->
+      DisjointSet{parent: Std.Map.put(ds.parent, x, x), rank: Std.Map.put(ds.rank, x, 0)}
+
+  ## Build a disjoint-set containing each element of `xs` as its own set.
+  @total true
+  fn from_elements(xs: List(Int)) -> DisjointSet = add_all(xs, new_ds())
+
+  @total true
+  local fn add_all(xs: List(Int), ds: DisjointSet) -> DisjointSet = match xs
+    []         -> ds
+    [x | rest] -> add_all(rest, make_set(ds, x))
+
+  ## Find the representative root of `x` without mutating `ds`.
+  fn find_root(ds: DisjointSet, x: Int) -> Int = match Std.Map.fetch(ds.parent, x)
+    None() ->
+      x
+    Some(p) ->
+      pickup
+        p == x -> x
+        else   -> find_root(ds, p)
+
+  ## Find the representative root of `x` with path compression.
+  ## Returns `%[updated_ds, root]`.
+  fn find(ds: DisjointSet, x: Int) -> Tuple(DisjointSet, Int) = match Std.Map.fetch(ds.parent, x)
+    None() ->
+      %[make_set(ds, x), x]
+    Some(p) ->
+      pickup
+        p == x -> %[ds, x]
+        else   -> compress_path(find(ds, p), x)
+
+  local fn compress_path(res: Tuple(DisjointSet, Int), x: Int) -> Tuple(DisjointSet, Int) = match res
+    %[ds2, root] -> %[DisjointSet{ds2 | parent: Std.Map.put(ds2.parent, x, root)}, root]
+
+  ## Merge the sets containing `x` and `y` using union by rank.
+  fn union_sets(ds: DisjointSet, x: Int, y: Int) -> DisjointSet = union_after_x(find(ds, x), y)
+
+  local fn union_after_x(res_x: Tuple(DisjointSet, Int), y: Int) -> DisjointSet = match res_x
+    %[ds1, rx] -> union_after_y(find(ds1, y), rx)
+
+  local fn union_after_y(res_y: Tuple(DisjointSet, Int), rx: Int) -> DisjointSet = match res_y
+    %[ds2, ry] ->
+      pickup
+        rx == ry ->
+          ds2
+        else ->
+          link_roots(ds2, rx, ry, Std.Map.get_or(ds2.rank, rx, 0), Std.Map.get_or(ds2.rank, ry, 0))
+
+  @total true
+  local fn link_roots(ds: DisjointSet, rx: Int, ry: Int, rank_x: Int, rank_y: Int) -> DisjointSet = pickup
+    rank_x < rank_y ->
+      DisjointSet{ds | parent: Std.Map.put(ds.parent, rx, ry)}
+    rank_x > rank_y ->
+      DisjointSet{ds | parent: Std.Map.put(ds.parent, ry, rx)}
+    else ->
+      DisjointSet{parent: Std.Map.put(ds.parent, ry, rx), rank: Std.Map.put(ds.rank, rx, rank_x + 1)}
+
+  ## `true` when `x` and `y` belong to the same set.
+  fn same_set(ds: DisjointSet, x: Int, y: Int) -> Bool = find_root(ds, x) == find_root(ds, y)
+
+  ## Total number of elements tracked.
+  @total true
+  fn element_count(ds: DisjointSet) -> Int = Std.Map.size(ds.parent)
+
+  ## Number of distinct disjoint sets.
+  @total true
+  fn count_sets(ds: DisjointSet) -> Int = count_roots(Std.Map.entries(ds.parent), 0)
+
+  @total true
+  local fn count_roots(entries: List(Tuple(Int, Int)), acc: Int) -> Int = match entries
+    []         -> acc
+    [e | rest] -> count_roots(rest, acc + is_root(e))
+
+  @total true
+  local fn is_root(entry: Tuple(Int, Int)) -> Int = match entry
+    %[k, p] ->
+      pickup
+        k == p -> 1
+        else   -> 0
+
+  ## Group all elements into lists by their representative root.
+  fn to_sets(ds: DisjointSet) -> List(List(Int)) = Std.Map.values(group_by_root(Std.Map.keys(ds.parent), ds, no_list_map()))
+
+  @total true
+  local fn no_list_map() -> Map(Int, List(Int)) = Std.Map.new()
+
+  local fn group_by_root(keys: List(Int), ds: DisjointSet, acc: Map(Int, List(Int))) -> Map(Int, List(Int)) = match keys
+    []         -> acc
+    [k | rest] -> group_by_root(rest, ds, add_to_group(acc, find_root(ds, k), k))
+
+  @total true
+  local fn add_to_group(acc: Map(Int, List(Int)), root: Int, x: Int) -> Map(Int, List(Int)) = match Std.Map.fetch(acc, root)
+    None()   -> Std.Map.put(acc, root, [x])
+    Some(xs) -> Std.Map.put(acc, root, [x | xs])

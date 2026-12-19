@@ -1,0 +1,51 @@
+mod Yog.DisjointSetTest
+  ###
+  Tests for `Yog.DisjointSet`.
+  ###
+
+  use Std.{Test, List}
+  use Yog.DisjointSet
+
+  fn test_empty() -> Unit =
+    let ds = new_ds()
+    Std.Test.assert_eq(element_count(ds), 0)
+
+  fn test_make_set_and_count() -> Unit =
+    let ds = new_ds() |> make_set(1) |> make_set(2) |> make_set(3)
+    Std.Test.assert_eq(count_sets(ds), 3)
+
+  fn test_make_set_idempotent() -> Unit =
+    let ds = new_ds() |> make_set(1) |> make_set(1)
+    Std.Test.assert_eq(element_count(ds), 1)
+
+  fn test_from_elements() -> Unit =
+    let ds = from_elements([0, 1, 2, 3])
+    Std.Test.assert_eq(count_sets(ds), 4)
+
+  fn test_union_reduces_set_count() -> Unit =
+    let ds = from_elements([0, 1, 2, 3]) |> union_sets(0, 1) |> union_sets(2, 3)
+    Std.Test.assert_eq(count_sets(ds), 2)
+
+  fn test_same_set_after_union() -> Unit =
+    let ds = from_elements([0, 1, 2]) |> union_sets(0, 1)
+    Std.Test.assert(same_set(ds, 0, 1))
+
+  fn test_not_same_set() -> Unit =
+    let ds = from_elements([0, 1, 2]) |> union_sets(0, 1)
+    Std.Test.assert(not same_set(ds, 0, 2))
+
+  fn test_transitivity() -> Unit =
+    let ds = from_elements([0, 1, 2, 3]) |> union_sets(0, 1) |> union_sets(1, 2) |> union_sets(2, 3)
+    Std.Test.assert(same_set(ds, 0, 3))
+
+  fn test_union_self_noop() -> Unit =
+    let ds = from_elements([0, 1]) |> union_sets(0, 0)
+    Std.Test.assert_eq(count_sets(ds), 2)
+
+  fn test_union_creates_missing_elements() -> Unit =
+    let ds = new_ds() |> union_sets(10, 20)
+    Std.Test.assert(same_set(ds, 10, 20))
+
+  fn test_to_sets_partition() -> Unit =
+    let ds = from_elements([0, 1, 2, 3, 4]) |> union_sets(0, 1) |> union_sets(2, 3)
+    Std.Test.assert_eq(Std.List.length(to_sets(ds)), 3)

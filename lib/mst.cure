@@ -1,0 +1,422 @@
+mod Yog.MST
+  ###
+  Minimum Spanning Tree (and Forest / Arborescence) algorithms.
+
+  - **Kruskal** — sort edges by weight and merge components via `Yog.DisjointSet`.
+  - **Prim** — grow trees from unvisited seeds via `Yog.PairingHeap`.
+  - **Boruvka** — round-by-round cheapest outgoing edge per component.
+  - **Edmonds** — Chu-Liu/Edmonds minimum spanning arborescence for directed
+    graphs rooted at a given node.
+  ###
+
+  use Std.{Map, List}
+  use Yog.{Graph, DisjointSet, PairingHeap}
+
+  ## The result of a minimum spanning tree / forest computation.
+  rec MstResult
+    edges: List(Tuple(Int, Int, Int))
+    total_weight: Int
+
+  @total true
+  local fn empty_result() -> MstResult = MstResult{edges: [], total_weight: 0}
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  @total true
+  local fn no_edge_map() -> Map(Int, Tuple(Int, Int, Int)) = Std.Map.new()
+
+  ## Deduplicate undirected edges (`u <= v`); keep all edges if directed.
+  @total true
+  local fn unique_edges(g: Graph) -> List(Tuple(Int, Int, Int)) = match g.kind
+    Directed()   -> edges(g)
+    Undirected() -> filter_undirected(edges(g))
+
+  @total true
+  local fn filter_undirected(es: List(Tuple(Int, Int, Int))) -> List(Tuple(Int, Int, Int)) = match es
+    []         -> []
+    [e | rest] -> filter_undirected_one(e, rest)
+
+  @total true
+  local fn filter_undirected_one(e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int))) -> List(Tuple(Int, Int, Int)) = match e
+    %[u, v, _w] ->
+      pickup
+        u < v -> [e | filter_undirected(rest)]
+        else  -> filter_undirected(rest)
+
+  ## Edge weight extraction.
+  @total true
+  local fn edge_w(e: Tuple(Int, Int, Int)) -> Int = match e
+    %[_u, _v, w] -> w
+
+  ## Merge sort on weighted edges by weight ascending.
+  local fn sort_edges(es: List(Tuple(Int, Int, Int))) -> List(Tuple(Int, Int, Int)) = match es
+    []  -> []
+    [e] -> [e]
+    _   -> merge_sorted(split_list(es, [], []))
+
+  local fn merge_sorted(pair: Tuple(List(Tuple(Int, Int, Int)), List(Tuple(Int, Int, Int)))) -> List(Tuple(Int, Int, Int)) = match pair
+    %[left, right] -> merge_edges(sort_edges(left), sort_edges(right))
+
+  @total true
+  local fn split_list(es: List(Tuple(Int, Int, Int)), a: List(Tuple(Int, Int, Int)), b: List(Tuple(Int, Int, Int))) -> Tuple(List(Tuple(Int, Int, Int)), List(Tuple(Int, Int, Int))) = match es
+    []            -> %[a, b]
+    [x]           -> %[[x | a], b]
+    [x, y | rest] -> split_list(rest, [x | a], [y | b])
+
+  @total true
+  local fn merge_edges(a: List(Tuple(Int, Int, Int)), b: List(Tuple(Int, Int, Int))) -> List(Tuple(Int, Int, Int)) = match a
+    [] ->
+      b
+    [ea | ra] ->
+      match b
+        [] ->
+          a
+        [eb | rb] ->
+          pickup
+            edge_w(ea) <= edge_w(eb) -> [ea | merge_edges(ra, b)]
+            else                     -> [eb | merge_edges(a, rb)]
+
+  # -- Kruskal ----------------------------------------------------------------
+  ## Minimum spanning tree (or forest) using Kruskal's algorithm.
+  fn kruskal(g: Graph) -> MstResult = kruskal_walk(sort_edges(unique_edges(g)), from_elements(node_ids(g)), [], 0)
+
+  local fn kruskal_walk(es: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match es
+    []         -> MstResult{edges: Std.List.reverse(acc), total_weight: total}
+    [e | rest] -> kruskal_step(e, rest, ds, acc, total)
+
+  local fn kruskal_step(e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match e
+    %[u, v, w] ->
+      pickup
+        same_set(ds, u, v) -> kruskal_walk(rest, ds, acc, total)
+        else               -> kruskal_walk(rest, union_sets(ds, u, v), [e | acc], total + w)
+
+  # -- Prim -------------------------------------------------------------------
+  ## Minimum spanning tree (or forest) using Prim's algorithm with a pairing heap.
+  fn prim(g: Graph) -> MstResult = prim_components(node_ids(g), g, no_int_map(), [], 0)
+
+  local fn prim_components(ids: List(Int), g: Graph, visited: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match ids
+    [] ->
+      MstResult{edges: Std.List.reverse(acc), total_weight: total}
+    [s | rest] ->
+      pickup
+        Std.Map.has_key(visited, s) ->
+          prim_components(rest, g, visited, acc, total)
+        else ->
+          prim_after_component(rest, g, prim_from(g, s, visited, acc, total))
+
+  local fn prim_after_component(rest: List(Int), g: Graph, res: Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int)) -> MstResult = match res
+    %[vis, acc, total] -> prim_components(rest, g, vis, acc, total)
+
+  local fn prim_from(g: Graph, start: Int, visited: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) =
+    let vis1: Map(Int, Int) = Std.Map.put(visited, start, 1)
+    let init: Tuple(Heap, Map(Int, Int), Map(Int, Int)) = prim_relax(Std.Map.entries(neighbors(g, start)), start, vis1, empty(), no_int_map(), no_int_map())
+    prim_start_loop(g, vis1, init, acc, total)
+
+  local fn prim_start_loop(g: Graph, visited: Map(Int, Int), init: Tuple(Heap, Map(Int, Int), Map(Int, Int)), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = match init
+    %[heap, best_w, parent] -> prim_loop(g, visited, heap, best_w, parent, acc, total)
+
+  local fn prim_loop(g: Graph, visited: Map(Int, Int), heap: Heap, best_w: Map(Int, Int), parent: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = match pop(heap)
+    None()     -> %[visited, acc, total]
+    Some(item) -> prim_popped(g, visited, item, best_w, parent, acc, total)
+
+  local fn prim_popped(g: Graph, visited: Map(Int, Int), item: Tuple(Int, Int, Heap), best_w: Map(Int, Int), parent: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = match item
+    %[w, v, rest_heap] ->
+      pickup
+        Std.Map.has_key(visited, v) ->
+          prim_loop(g, visited, rest_heap, best_w, parent, acc, total)
+        else ->
+          prim_accept(g, Std.Map.put(visited, v, 1), v, Std.Map.get_or(parent, v, v), w, rest_heap, best_w, parent, acc, total)
+
+  local fn prim_accept(g: Graph, vis2: Map(Int, Int), v: Int, u: Int, w: Int, heap: Heap, best_w: Map(Int, Int), parent: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = prim_continue(g, vis2, prim_relax(Std.Map.entries(neighbors(g, v)), v, vis2, heap, best_w, parent), [%[u, v, w] | acc], total + w)
+
+  local fn prim_continue(g: Graph, vis2: Map(Int, Int), next: Tuple(Heap, Map(Int, Int), Map(Int, Int)), acc: List(Tuple(Int, Int, Int)), total: Int) -> Tuple(Map(Int, Int), List(Tuple(Int, Int, Int)), Int) = match next
+    %[heap2, bw2, par2] -> prim_loop(g, vis2, heap2, bw2, par2, acc, total)
+
+  @total true
+  local fn prim_relax(nbrs: List(Tuple(Int, Int)), u: Int, visited: Map(Int, Int), heap: Heap, best_w: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int), Map(Int, Int)) = match nbrs
+    []         -> %[heap, best_w, parent]
+    [e | rest] -> prim_relax_one(e, rest, u, visited, heap, best_w, parent)
+
+  @total true
+  local fn prim_relax_one(e: Tuple(Int, Int), rest: List(Tuple(Int, Int)), u: Int, visited: Map(Int, Int), heap: Heap, best_w: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int), Map(Int, Int)) = match e
+    %[v, w] ->
+      pickup
+        Std.Map.has_key(visited, v) -> prim_relax(rest, u, visited, heap, best_w, parent)
+        else                        -> prim_maybe_push(rest, u, v, w, visited, heap, best_w, parent)
+
+  @total true
+  local fn prim_maybe_push(rest: List(Tuple(Int, Int)), u: Int, v: Int, w: Int, visited: Map(Int, Int), heap: Heap, best_w: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int), Map(Int, Int)) = match Std.Map.fetch(best_w, v)
+    None() ->
+      prim_relax(rest, u, visited, push(heap, w, v), Std.Map.put(best_w, v, w), Std.Map.put(parent, v, u))
+    Some(old_w) ->
+      pickup
+        w < old_w ->
+          prim_relax(rest, u, visited, push(heap, w, v), Std.Map.put(best_w, v, w), Std.Map.put(parent, v, u))
+        else ->
+          prim_relax(rest, u, visited, heap, best_w, parent)
+
+  # -- Boruvka ----------------------------------------------------------------
+  ## Minimum spanning tree (or forest) using Boruvka's algorithm.
+  fn boruvka(g: Graph) -> MstResult = boruvka_round(unique_edges(g), from_elements(node_ids(g)), [], 0)
+
+  local fn boruvka_round(es: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult =
+    let cheapest: Map(Int, Tuple(Int, Int, Int)) = boruvka_cheapest(es, ds, no_edge_map())
+    pickup
+      Std.Map.size(cheapest) == 0 -> MstResult{edges: Std.List.reverse(acc), total_weight: total}
+      else                        -> boruvka_apply(es, Std.Map.values(cheapest), ds, acc, total)
+
+  local fn boruvka_cheapest(es: List(Tuple(Int, Int, Int)), ds: DisjointSet, best: Map(Int, Tuple(Int, Int, Int))) -> Map(Int, Tuple(Int, Int, Int)) = match es
+    []         -> best
+    [e | rest] -> boruvka_cheapest(rest, ds, boruvka_consider(e, ds, best))
+
+  local fn boruvka_consider(e: Tuple(Int, Int, Int), ds: DisjointSet, best: Map(Int, Tuple(Int, Int, Int))) -> Map(Int, Tuple(Int, Int, Int)) = match e
+    %[u, v, _w] ->
+      let ru: Int = find_root(ds, u)
+      let rv: Int = find_root(ds, v)
+      pickup
+        ru == rv -> best
+        else     -> update_best(update_best(best, ru, e), rv, e)
+
+  @total true
+  local fn update_best(best: Map(Int, Tuple(Int, Int, Int)), comp: Int, e: Tuple(Int, Int, Int)) -> Map(Int, Tuple(Int, Int, Int)) = match Std.Map.fetch(best, comp)
+    None() ->
+      Std.Map.put(best, comp, e)
+    Some(cur) ->
+      pickup
+        edge_better(e, cur) -> Std.Map.put(best, comp, e)
+        else                -> best
+
+  ## Tie-break deterministically by (weight, min_node, max_node) so Boruvka
+  ## never forms a cycle on equal-weight edges.
+  @total true
+  local fn edge_better(a: Tuple(Int, Int, Int), b: Tuple(Int, Int, Int)) -> Bool = match a
+    %[u1, v1, w1] ->
+      match b
+        %[u2, v2, w2] ->
+          pickup
+            w1 < w2 -> true
+            w1 > w2 -> false
+            u1 < u2 -> true
+            u1 > u2 -> false
+            else    -> v1 < v2
+
+  local fn boruvka_apply(all_es: List(Tuple(Int, Int, Int)), chosen: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match chosen
+    []         -> boruvka_round(all_es, ds, acc, total)
+    [e | rest] -> boruvka_apply_one(all_es, e, rest, ds, acc, total)
+
+  local fn boruvka_apply_one(all_es: List(Tuple(Int, Int, Int)), e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match e
+    %[u, v, w] ->
+      pickup
+        same_set(ds, u, v) -> boruvka_apply(all_es, rest, ds, acc, total)
+        else               -> boruvka_apply(all_es, rest, union_sets(ds, u, v), [e | acc], total + w)
+
+  # -- Edmonds (Chu-Liu/Edmonds minimum spanning arborescence) ----------------
+  ## A directed edge carrying both current contracted endpoints/weight and its
+  ## original uncontracted endpoints/weight.
+  rec DirEdge
+    u: Int
+    v: Int
+    w: Int
+    orig_u: Int
+    orig_v: Int
+    orig_w: Int
+
+  @total true
+  local fn no_dir_edge_map() -> Map(Int, DirEdge) = Std.Map.new()
+
+  ## Minimum spanning arborescence rooted at `root` in a directed graph, using
+  ## Chu-Liu/Edmonds' algorithm. Returns `None()` if not all nodes are reachable
+  ## from `root` or `root` is not in `g`.
+  fn edmonds(g: Graph, root: Int) -> Option(MstResult) = pickup
+    not has_node(g, root) ->
+      None()
+    else ->
+      edmonds_solve(node_ids(g), to_dir_edges(edges(g)), root, max_node_id(node_ids(g), 0) + 1)
+
+  @total true
+  local fn to_dir_edges(es: List(Tuple(Int, Int, Int))) -> List(DirEdge) = match es
+    []         -> []
+    [e | rest] -> [make_dir_edge(e) | to_dir_edges(rest)]
+
+  @total true
+  local fn make_dir_edge(e: Tuple(Int, Int, Int)) -> DirEdge = match e
+    %[u, v, w] -> DirEdge{u: u, v: v, w: w, orig_u: u, orig_v: v, orig_w: w}
+
+  @total true
+  local fn max_node_id(ids: List(Int), cur: Int) -> Int = match ids
+    [] ->
+      cur
+    [x | rest] ->
+      pickup
+        x > cur -> max_node_id(rest, x)
+        else    -> max_node_id(rest, cur)
+
+  local fn edmonds_solve(nodes: List(Int), es: List(DirEdge), root: Int, next_id: Int) -> Option(MstResult) =
+    let best_in: Map(Int, DirEdge) = pick_min_incoming(es, root, no_dir_edge_map())
+    pickup
+      all_non_root_covered(nodes, root, best_in) ->
+        edmonds_check_cycles(nodes, es, root, best_in, next_id)
+      else ->
+        None()
+
+  @total true
+  local fn pick_min_incoming(es: List(DirEdge), root: Int, acc: Map(Int, DirEdge)) -> Map(Int, DirEdge) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      pickup
+        e.v == root -> pick_min_incoming(rest, root, acc)
+        e.u == e.v  -> pick_min_incoming(rest, root, acc)
+        else        -> pick_min_incoming(rest, root, keep_cheaper_in(acc, e))
+
+  @total true
+  local fn keep_cheaper_in(acc: Map(Int, DirEdge), e: DirEdge) -> Map(Int, DirEdge) = match Std.Map.fetch(acc, e.v)
+    None() ->
+      Std.Map.put(acc, e.v, e)
+    Some(cur) ->
+      pickup
+        e.w < cur.w -> Std.Map.put(acc, e.v, e)
+        else        -> acc
+
+  @total true
+  local fn all_non_root_covered(nodes: List(Int), root: Int, best_in: Map(Int, DirEdge)) -> Bool = match nodes
+    [] ->
+      true
+    [v | rest] ->
+      pickup
+        v == root                   -> all_non_root_covered(rest, root, best_in)
+        Std.Map.has_key(best_in, v) -> all_non_root_covered(rest, root, best_in)
+        else                        -> false
+
+  local fn edmonds_check_cycles(nodes: List(Int), es: List(DirEdge), root: Int, best_in: Map(Int, DirEdge), next_id: Int) -> Option(MstResult) = match find_cycle(nodes, root, best_in)
+    None()    -> Some(dir_edges_to_result(Std.Map.values(best_in)))
+    Some(cyc) -> edmonds_contract(nodes, es, root, best_in, cyc, next_id)
+
+  @total true
+  local fn dir_edges_to_result(es: List(DirEdge)) -> MstResult = collect_orig_edges(es, [], 0)
+
+  @total true
+  local fn collect_orig_edges(es: List(DirEdge), acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match es
+    []         -> MstResult{edges: Std.List.reverse(acc), total_weight: total}
+    [e | rest] -> collect_orig_edges(rest, [%[e.orig_u, e.orig_v, e.orig_w] | acc], total + e.orig_w)
+
+  ## Find a directed cycle in the `best_in` parent pointers, if any.
+  local fn find_cycle(nodes: List(Int), root: Int, best_in: Map(Int, DirEdge)) -> Option(List(Int)) = match nodes
+    [] ->
+      None()
+    [v | rest] ->
+      pickup
+        v == root -> find_cycle(rest, root, best_in)
+        else      -> find_cycle_from(v, rest, root, best_in, [])
+
+  local fn find_cycle_from(cur: Int, rest: List(Int), root: Int, best_in: Map(Int, DirEdge), path: List(Int)) -> Option(List(Int)) = pickup
+    cur == root ->
+      find_cycle(rest, root, best_in)
+    in_list(path, cur) ->
+      Some(extract_cycle(path, cur, [cur]))
+    else ->
+      match Std.Map.fetch(best_in, cur)
+        None()  -> find_cycle(rest, root, best_in)
+        Some(e) -> find_cycle_from(e.u, rest, root, best_in, [cur | path])
+
+  @total true
+  local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
+
+  @total true
+  local fn extract_cycle(path: List(Int), target: Int, acc: List(Int)) -> List(Int) = match path
+    [] ->
+      acc
+    [h | t] ->
+      pickup
+        h == target -> acc
+        else        -> extract_cycle(t, target, [h | acc])
+
+  ## Contract `cyc` into `super_id`, recurse, and expand the cycle back.
+  local fn edmonds_contract(nodes: List(Int), es: List(DirEdge), root: Int, best_in: Map(Int, DirEdge), cyc: List(Int), super_id: Int) -> Option(MstResult) =
+    let new_nodes: List(Int) = [super_id | drop_cycle_nodes(nodes, cyc)]
+    let new_es: List(DirEdge) = rewire_dir_edges(es, cyc, super_id, best_in)
+    match edmonds_solve(new_nodes, new_es, root, super_id + 1)
+      None()    -> None()
+      Some(sub) -> Some(expand_cycle(sub, cyc, best_in, es))
+
+  @total true
+  local fn drop_cycle_nodes(nodes: List(Int), cyc: List(Int)) -> List(Int) = match nodes
+    [] ->
+      []
+    [v | rest] ->
+      pickup
+        in_list(cyc, v) -> drop_cycle_nodes(rest, cyc)
+        else            -> [v | drop_cycle_nodes(rest, cyc)]
+
+  @total true
+  local fn rewire_dir_edges(es: List(DirEdge), cyc: List(Int), super_id: Int, best_in: Map(Int, DirEdge)) -> List(DirEdge) = match es
+    [] ->
+      []
+    [e | rest] ->
+      let u_in: Bool = in_list(cyc, e.u)
+      let v_in: Bool = in_list(cyc, e.v)
+      pickup
+        u_in and v_in ->
+          rewire_dir_edges(rest, cyc, super_id, best_in)
+        v_in ->
+          [DirEdge{e | v: super_id, w: e.w - in_weight(best_in, e.v)} | rewire_dir_edges(rest, cyc, super_id, best_in)]
+        u_in ->
+          [DirEdge{e | u: super_id} | rewire_dir_edges(rest, cyc, super_id, best_in)]
+        else ->
+          [e | rewire_dir_edges(rest, cyc, super_id, best_in)]
+
+  @total true
+  local fn in_weight(best_in: Map(Int, DirEdge), v: Int) -> Int = match Std.Map.fetch(best_in, v)
+    None()  -> 0
+    Some(e) -> e.w
+
+  ## Expand the contracted solution: find which cycle node `kick` was entered by
+  ## an edge in `sub`, then add all cycle edges from `best_in` except `kick`'s.
+  local fn expand_cycle(sub: MstResult, cyc: List(Int), best_in: Map(Int, DirEdge), orig_es: List(DirEdge)) -> MstResult =
+    let entered: Int = find_entered_node(sub.edges, cyc, orig_es)
+    add_cycle_edges(cyc, entered, best_in, sub.edges, sub.total_weight)
+
+  @total true
+  local fn find_entered_node(chosen: List(Tuple(Int, Int, Int)), cyc: List(Int), orig_es: List(DirEdge)) -> Int = match chosen
+    [] ->
+      -1
+    [e | rest] ->
+      let tgt: Int = lookup_current_v(e, orig_es)
+      pickup
+        in_list(cyc, tgt) -> tgt
+        else              -> find_entered_node(rest, cyc, orig_es)
+
+  @total true
+  local fn lookup_current_v(triple: Tuple(Int, Int, Int), orig_es: List(DirEdge)) -> Int = match triple
+    %[ou, ov, ow] -> lookup_current_v_walk(ou, ov, ow, orig_es)
+
+  @total true
+  local fn lookup_current_v_walk(ou: Int, ov: Int, ow: Int, es: List(DirEdge)) -> Int = match es
+    [] ->
+      -1
+    [e | rest] ->
+      pickup
+        e.orig_u == ou and e.orig_v == ov and e.orig_w == ow -> e.v
+        else -> lookup_current_v_walk(ou, ov, ow, rest)
+
+  @total true
+  local fn add_cycle_edges(cyc: List(Int), entered: Int, best_in: Map(Int, DirEdge), acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match cyc
+    [] ->
+      MstResult{edges: acc, total_weight: total}
+    [v | rest] ->
+      pickup
+        v == entered ->
+          add_cycle_edges(rest, entered, best_in, acc, total)
+        else ->
+          match Std.Map.fetch(best_in, v)
+            None() ->
+              add_cycle_edges(rest, entered, best_in, acc, total)
+            Some(e) ->
+              add_cycle_edges(rest, entered, best_in, [%[e.orig_u, e.orig_v, e.orig_w] | acc], total + e.orig_w)

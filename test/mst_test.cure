@@ -1,0 +1,80 @@
+mod Yog.MSTTest
+  ###
+  Tests for `Yog.MST` (Kruskal, Prim, Boruvka, Edmonds).
+  ###
+
+  use Std.{Test, List}
+  use Yog.{Graph, MST}
+
+  ## A weighted undirected graph (4 nodes, MST weight = 1 + 2 + 3 = 6).
+  fn sample_undirected() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 2) |> add_edge(2, 3, 3) |> add_edge(0, 3, 10) |> add_edge(0, 2, 5)
+
+  ## A disconnected undirected graph with two components (MST forest weight = 1 + 4 = 5).
+  fn disconnected_graph() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(2, 3, 4)
+
+  ## Equal-weight K4 (MST weight = 3, 3 edges).
+  fn equal_k4() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(0, 3, 1) |> add_edge(1, 2, 1) |> add_edge(1, 3, 1) |> add_edge(2, 3, 1)
+
+  # -- Kruskal ----------------------------------------------------------------
+  fn test_kruskal_weight() -> Unit = Std.Test.assert_eq(kruskal(sample_undirected()).total_weight, 6)
+
+  fn test_kruskal_edge_count() -> Unit = Std.Test.assert_eq(Std.List.length(kruskal(sample_undirected()).edges), 3)
+
+  fn test_kruskal_empty() -> Unit = Std.Test.assert_eq(kruskal(undirected()).total_weight, 0)
+
+  fn test_kruskal_disconnected() -> Unit = Std.Test.assert_eq(kruskal(disconnected_graph()).total_weight, 5)
+
+  fn test_kruskal_equal_weights() -> Unit = Std.Test.assert_eq(kruskal(equal_k4()).total_weight, 3)
+
+  # -- Prim -------------------------------------------------------------------
+  fn test_prim_weight() -> Unit = Std.Test.assert_eq(prim(sample_undirected()).total_weight, 6)
+
+  fn test_prim_edge_count() -> Unit = Std.Test.assert_eq(Std.List.length(prim(sample_undirected()).edges), 3)
+
+  fn test_prim_empty() -> Unit = Std.Test.assert_eq(prim(undirected()).total_weight, 0)
+
+  fn test_prim_disconnected() -> Unit = Std.Test.assert_eq(prim(disconnected_graph()).total_weight, 5)
+
+  fn test_prim_equal_weights() -> Unit = Std.Test.assert_eq(prim(equal_k4()).total_weight, 3)
+
+  # -- Boruvka ----------------------------------------------------------------
+  fn test_boruvka_weight() -> Unit = Std.Test.assert_eq(boruvka(sample_undirected()).total_weight, 6)
+
+  fn test_boruvka_edge_count() -> Unit = Std.Test.assert_eq(Std.List.length(boruvka(sample_undirected()).edges), 3)
+
+  fn test_boruvka_empty() -> Unit = Std.Test.assert_eq(boruvka(undirected()).total_weight, 0)
+
+  fn test_boruvka_disconnected() -> Unit = Std.Test.assert_eq(boruvka(disconnected_graph()).total_weight, 5)
+
+  fn test_boruvka_equal_weights() -> Unit = Std.Test.assert_eq(boruvka(equal_k4()).total_weight, 3)
+
+  # -- Cross-algorithm agreement ----------------------------------------------
+  fn test_all_three_agree() -> Unit =
+    let g = sample_undirected()
+    Std.Test.assert_eq(kruskal(g).total_weight, prim(g).total_weight)
+
+  # -- Edmonds (directed arborescence) ----------------------------------------
+  ## Directed graph with a cycle {1, 2} where contracting is required:
+  ## 0 -> 1 (10), 0 -> 2 (12), 1 -> 2 (1), 2 -> 1 (2).
+  ## Optimal arborescence from 0: 0 -> 1 (10), 1 -> 2 (1) => weight 11.
+  fn edmonds_cycle_graph() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 10) |> add_edge(0, 2, 12) |> add_edge(1, 2, 1) |> add_edge(2, 1, 2)
+
+  fn test_edmonds_with_cycle_contraction() -> Unit = match edmonds(edmonds_cycle_graph(), 0)
+    None()    -> Std.Test.assert(false)
+    Some(res) -> Std.Test.assert_eq(res.total_weight, 11)
+
+  fn test_edmonds_edge_count() -> Unit = match edmonds(edmonds_cycle_graph(), 0)
+    None()    -> Std.Test.assert(false)
+    Some(res) -> Std.Test.assert_eq(Std.List.length(res.edges), 2)
+
+  fn test_edmonds_unreachable_returns_none() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 5)
+    match edmonds(g, 0)
+      None()  -> Std.Test.assert(true)
+      Some(_) -> Std.Test.assert(false)
+
+  fn test_edmonds_single_node() -> Unit =
+    let g = directed() |> add_node(0, 0)
+    match edmonds(g, 0)
+      None()    -> Std.Test.assert(false)
+      Some(res) -> Std.Test.assert_eq(res.total_weight, 0)
