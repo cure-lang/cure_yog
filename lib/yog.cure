@@ -3,11 +3,27 @@ mod Yog
   Top-level entry point for `yog_cure`, a Cure port of the `yog_ex` graph
   algorithm library.
 
-  Re-exports the most common graph constructors and entry-point operations so
-  callers can `use Yog` for quick graph building while reaching specialized
-  algorithms in `Yog.Traversal`, `Yog.Pathfinding`, `Yog.Connectivity`,
-  `Yog.Centrality`, `Yog.DAG`, `Yog.Operation`, `Yog.Transform`, `Yog.Property`,
-  `Yog.Health`, `Yog.Generator`, `Yog.Render`, and `Yog.IO`.
+  ## Quick Start
+
+  Build a graph with `Yog` or `Yog.Graph`, then pass it to any algorithm module:
+
+      let g = Yog.new_directed()
+        |> Yog.put_node(0, 0)
+        |> Yog.put_node(1, 1)
+        |> Yog.put_edge(0, 1, 5)
+
+  ## Module Families
+
+  - **Core & Models**: `Yog.Graph`, `Yog.PairingHeap`, `Yog.DisjointSet`,
+    `Yog.Multi`, `Yog.DAG.Model`, `Yog.Builder`, `Yog.Functional`
+  - **Traversal & Paths**: `Yog.Traversal`, `Yog.Pathfinding`,
+    `Yog.Pathfinding.Dijkstra`, `Yog.DAG`
+  - **Spanning Trees, Flow & Matching**: `Yog.MST`, `Yog.Flow`, `Yog.Matching`
+  - **Structure & Analysis**: `Yog.Connectivity`, `Yog.Connectivity.Tarjan`,
+    `Yog.Centrality`, `Yog.Community`, `Yog.Operation`, `Yog.Transform`,
+    `Yog.Property`, `Yog.Health`, `Yog.Approximate`
+  - **Generators, Layouts & I/O**: `Yog.Generator`, `Yog.Generator.Random`,
+    `Yog.Layout`, `Yog.Render`, `Yog.IO`, `Yog.IO.Formats`
   ###
 
   use Yog.Graph

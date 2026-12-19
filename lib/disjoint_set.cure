@@ -84,6 +84,12 @@ mod Yog.DisjointSet
       DisjointSet{parent: Std.Map.put(ds.parent, ry, rx), rank: Std.Map.put(ds.rank, rx, rank_x + 1)}
 
   ## `true` when `x` and `y` belong to the same set.
+  ##
+  ##   cure> Yog.DisjointSet.same_set(Yog.DisjointSet.union_sets(Yog.DisjointSet.from_elements([0, 1, 2]), 0, 1), 0, 1)
+  ##   => true
+  ##
+  ##   cure> Yog.DisjointSet.same_set(Yog.DisjointSet.from_elements([0, 1, 2]), 0, 2)
+  ##   => false
   fn same_set(ds: DisjointSet, x: Int, y: Int) -> Bool = find_root(ds, x) == find_root(ds, y)
 
   ## Total number of elements tracked.

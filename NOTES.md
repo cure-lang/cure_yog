@@ -330,6 +330,15 @@ explicit `in_list` recursion instead.
 
 ---
 
+## 16. `cure bench` does not pass `lib/` as a source root
+
+`cure bench` compiles each `bench/*.cure` file in isolation without `lib/`, so
+`use Yog.*` fails with `E091 UNKNOWN MODULE`. Compile `lib` and `bench`
+together with `cure compile lib bench` and invoke `:"Cure.Yog.Bench"` directly
+on BEAM with `:timer.tc/1`.
+
+---
+
 ## Testing pattern
 
 When a test fails and the assertion message is uninformative (`not_equal`),

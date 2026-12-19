@@ -76,6 +76,9 @@ mod Yog.Approximate
 
   ## Estimate distinct cardinality from `hll` using harmonic mean (with
   ## linear-counting fallback for small cardinalities).
+  ##
+  ##   cure> Yog.Approximate.hll_count(Yog.Approximate.hll_new())
+  ##   => 0
   fn hll_count(hll: HLL) -> Int =
     let vals: List(Int) = Std.Map.values(hll.regs)
     let zeros: Int = count_zeros(vals, 0)

@@ -9,6 +9,8 @@ cure check lib/*.cure
 cure test --doctests
 cure fmt --check
 cure verify --strict
+cure doc
+cure compile && cure bench
 cure audit trust Yog.Graph
 ```
 

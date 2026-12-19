@@ -32,11 +32,11 @@ mod Yog.Connectivity
   use Yog.{Graph, Traversal}
 
   # -- Connected components ---------------------------------------------------
-  ###
-  The connected components of `g`, ignoring edge direction.
-
-  Each component is a `List(Int)`. The components partition the node set.
-  ###
+  ## The connected components of `g`, ignoring edge direction.
+  ## Each component is a `List(Int)`. The components partition the node set.
+  ##
+  ##   cure> Std.List.length(Yog.Connectivity.connected_components(Yog.Generator.cycle(4)))
+  ##   => 1
   fn connected_components(g: Graph) -> List(List(Int)) = cc_loop(g, Std.Map.keys(g.nodes), no_bool_map(), [])
 
   ## Walk the node list, starting a BFS from each unvisited node.

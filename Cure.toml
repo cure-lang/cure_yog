@@ -12,3 +12,4 @@ optimize = false
 [doc]
 title = "yog_cure"
 main = "Yog"
+extras = ["README.md", "PARITY.md", "CHANGELOG.md", "NOTES.md"]

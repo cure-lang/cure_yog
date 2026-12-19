@@ -879,11 +879,11 @@ mod Yog.Pathfinding
     else   -> lca_walk_up(Std.Map.get_or(parent, u, u), Std.Map.get_or(parent, v, v), parent)
 
   # -- Chinese Postman Problem ------------------------------------------------
-  ###
-  Minimum total weight of a closed walk traversing every edge of an
-  undirected connected weighted graph at least once.
-  Returns `None()` if the graph is disconnected.
-  ###
+  ## Minimum total weight of a closed walk traversing every edge of an
+  ## undirected connected weighted graph at least once.
+  ##
+  ##   cure> Yog.Pathfinding.chinese_postman_weight(Yog.Generator.cycle(4))
+  ##   => {:some, 4}
   fn chinese_postman_weight(g: Graph) -> Option(Int) =
     let ids: List(Int) = node_ids(g)
     match ids

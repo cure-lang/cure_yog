@@ -185,11 +185,11 @@ mod Yog.Traversal
     not_in(bfs(g, source), target) -> false
     else                           -> true
 
-  ###
-  `true` when `g` has no cycles.
-
-  A graph is acyclic exactly when its topological sort succeeds.
-  ###
+  ## `true` when `g` has no cycles.
+  ## A graph is acyclic exactly when its topological sort succeeds.
+  ##
+  ##   cure> Yog.Traversal.acyclic(Yog.Graph.directed())
+  ##   => true
   fn acyclic(g: Graph) -> Bool = match topological_sort(g)
     Some(_) -> true
     None()  -> false

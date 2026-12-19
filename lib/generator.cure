@@ -32,11 +32,13 @@ mod Yog.Generator
   use Yog.Graph
 
   # -- Complete ---------------------------------------------------------------
-  ###
-  The complete graph `K_n`: every pair of distinct nodes is adjacent.
-
-  Runtime-only: it calls the partial `add_complete_edges` / `add_nodes`.
-  ###
+  ## The complete graph `K_n`: every pair of distinct nodes is adjacent.
+  ##
+  ##   cure> Yog.Graph.node_count(Yog.Generator.complete(4))
+  ##   => 4
+  ##
+  ##   cure> Yog.Graph.edge_count(Yog.Generator.complete(4))
+  ##   => 12
   fn complete(n: Int) -> Graph = add_complete_edges(0, n, add_nodes(0, n, undirected()))
 
   ## Add nodes `0..n-1`.
@@ -55,11 +57,13 @@ mod Yog.Generator
     else   -> add_row_edges(i, j + 1, n, add_edge(g, i, j, 1))
 
   # -- Cycle ------------------------------------------------------------------
-  ###
-  The cycle graph `C_n`: `n` nodes in a ring.
-
-  Runtime-only: it calls the partial `add_chain_edges` / `add_nodes`.
-  ###
+  ## The cycle graph `C_n`: `n` nodes in a ring.
+  ##
+  ##   cure> Yog.Graph.node_count(Yog.Generator.cycle(5))
+  ##   => 5
+  ##
+  ##   cure> Yog.Graph.edge_count(Yog.Generator.cycle(5))
+  ##   => 10
   fn cycle(n: Int) -> Graph = pickup
     n < 3 -> add_nodes(0, n, undirected())
     else  -> add_edge(add_chain_edges(0, n, add_nodes(0, n, undirected())), n - 1, 0, 1)
@@ -76,10 +80,16 @@ mod Yog.Generator
 
   # -- Path -------------------------------------------------------------------
   ## The path graph `P_n`: `n` nodes in a chain.
+  ##
+  ##   cure> Yog.Graph.edge_count(Yog.Generator.path(4))
+  ##   => 6
   fn path(n: Int) -> Graph = add_chain_edges(0, n, add_nodes(0, n, undirected()))
 
   # -- Star -------------------------------------------------------------------
   ## The star graph `S_n`: node 0 is the hub, `1..n-1` are leaves.
+  ##
+  ##   cure> Yog.Graph.node_count(Yog.Generator.star(5))
+  ##   => 5
   fn star(n: Int) -> Graph = add_star_edges(1, n, add_nodes(0, n, undirected()))
 
   ## Add edges from the hub 0 to each leaf `i` in `1..n-1`.

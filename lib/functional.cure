@@ -72,6 +72,9 @@ mod Yog.Functional
         else              -> g
 
   ## Unordered inductive fold over every context of `g`.
+  ##
+  ##   cure> Yog.Functional.ufold(Yog.Generator.complete(4), 0, fn(_ctx, acc) -> acc + 1)
+  ##   => 4
   fn ufold(g: Graph, acc: Int, f: (Context, Int) -> Int) -> Int = match match_any(g)
     None()     -> acc
     Some(pair) -> ufold_step(pair, acc, f)

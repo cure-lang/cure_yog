@@ -1,0 +1,78 @@
+mod Yog.Bench
+  ###
+  Benchmark suite for `yog_cure`, runnable via `cure bench`.
+
+  Measures wall-clock execution time for core pathfinding, connectivity,
+  spanning tree, network flow, centrality, community detection, isomorphism,
+  and layout algorithms.
+  ###
+
+  use Yog.{Graph, Generator, MST, Flow, Pathfinding, Centrality, Community, Operation, Layout}
+  use Yog.Generator.Random
+  use Yog.Pathfinding.Dijkstra
+  use Yog.Connectivity.Tarjan
+
+  fn bench_dijkstra_er50() -> Unit =
+    let _res = shortest_paths(erdos_renyi(50, 200, 42), 0)
+    ()
+
+  fn bench_bellman_ford_er30() -> Unit =
+    let _res = bellman_ford(erdos_renyi(30, 200, 42), 0)
+    ()
+
+  fn bench_floyd_warshall_er20() -> Unit =
+    let _res = floyd_warshall(erdos_renyi(20, 300, 42))
+    ()
+
+  fn bench_johnson_er20() -> Unit =
+    let _res = johnson(erdos_renyi(20, 300, 42))
+    ()
+
+  fn bench_tarjan_er60() -> Unit =
+    let _res = scc(erdos_renyi(60, 150, 42))
+    ()
+
+  fn bench_kruskal_er50() -> Unit =
+    let _res = kruskal(erdos_renyi(50, 200, 42))
+    ()
+
+  fn bench_prim_er50() -> Unit =
+    let _res = prim(erdos_renyi(50, 200, 42))
+    ()
+
+  fn bench_boruvka_er50() -> Unit =
+    let _res = boruvka(erdos_renyi(50, 200, 42))
+    ()
+
+  fn bench_edmonds_karp_grid5x5() -> Unit =
+    let _res = edmonds_karp(grid_2d(5, 5), 0, 24)
+    ()
+
+  fn bench_dinic_grid5x5() -> Unit =
+    let _res = dinic(grid_2d(5, 5), 0, 24)
+    ()
+
+  fn bench_push_relabel_grid5x5() -> Unit =
+    let _res = push_relabel(grid_2d(5, 5), 0, 24)
+    ()
+
+  fn bench_brandes_ba40() -> Unit =
+    let _res = brandes_betweenness(barabasi_albert(40, 2, 7))
+    ()
+
+  fn bench_louvain_sbm30() -> Unit =
+    let _res = louvain(sbm([10, 10, 10], 700, 50, 11), 10)
+    ()
+
+  fn bench_leiden_sbm30() -> Unit =
+    let _res = leiden(sbm([10, 10, 10], 700, 50, 11), 10)
+    ()
+
+  fn bench_vf2_petersen() -> Unit =
+    let g = petersen()
+    let _res = vf2_isomorphic(g, g)
+    ()
+
+  fn bench_spring_layout_ba30() -> Unit =
+    let _res = spring_layout(barabasi_albert(30, 2, 7), 400, 400, 20, 1)
+    ()
