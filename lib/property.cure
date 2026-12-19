@@ -600,3 +600,51 @@ mod Yog.Property
       pickup
         x == target -> rest
         else        -> [x | drop_int(rest, target)]
+
+  # -- Tree Decomposition & Treewidth (min-degree elimination heuristic) ------
+  ## Compute a tree decomposition of `g` as a list of vertex bags using the
+  ## minimum-degree elimination ordering heuristic.
+  fn tree_decomposition(g: Graph) -> List(List(Int)) = td_eliminate(g, [])
+
+  ## Upper bound on the treewidth of `g` (`max(|bag| - 1)` over all bags).
+  fn treewidth_upper(g: Graph) -> Int = td_max_width(tree_decomposition(g), 0)
+
+  @total true
+  local fn td_max_width(bags: List(List(Int)), best: Int) -> Int = match bags
+    [] ->
+      best
+    [b | rest] ->
+      let w: Int = Std.List.length(b) - 1
+      pickup
+        w > best -> td_max_width(rest, w)
+        else     -> td_max_width(rest, best)
+
+  local fn td_eliminate(g: Graph, acc: List(List(Int))) -> List(List(Int)) = match node_ids(g)
+    [] ->
+      Std.List.reverse(acc)
+    ids ->
+      let v: Int = td_min_deg_node(ids, g, -1, 1000000000)
+      let nbrs: List(Int) = Std.Map.keys(neighbors(g, v))
+      let bag: List(Int) = [v | nbrs]
+      let g2: Graph = remove_node(td_make_clique(nbrs, g), v)
+      td_eliminate(g2, [bag | acc])
+
+  @total true
+  local fn td_min_deg_node(ids: List(Int), g: Graph, best_v: Int, best_d: Int) -> Int = match ids
+    [] ->
+      best_v
+    [v | rest] ->
+      let d: Int = Std.Map.size(neighbors(g, v))
+      pickup
+        d < best_d -> td_min_deg_node(rest, g, v, d)
+        else       -> td_min_deg_node(rest, g, best_v, best_d)
+
+  @total true
+  local fn td_make_clique(nodes: List(Int), g: Graph) -> Graph = match nodes
+    []         -> g
+    [u | rest] -> td_make_clique(rest, td_connect_all(u, rest, g))
+
+  @total true
+  local fn td_connect_all(u: Int, others: List(Int), g: Graph) -> Graph = match others
+    []         -> g
+    [v | rest] -> td_connect_all(u, rest, add_edge(g, u, v, 1))

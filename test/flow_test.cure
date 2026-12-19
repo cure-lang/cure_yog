@@ -70,3 +70,12 @@ mod Yog.FlowTest
     let res = min_cost_max_flow(cap, cost, 0, 3)
     Std.Test.assert_eq(res.flow, 4)
     Std.Test.assert_eq(res.cost, 24)
+
+  # -- Push-Relabel -----------------------------------------------------------
+  fn test_push_relabel_clrs() -> Unit = Std.Test.assert_eq(push_relabel(clrs_network(), 0, 5).max_flow, 23)
+
+  fn test_push_relabel_diamond() -> Unit = Std.Test.assert_eq(push_relabel(diamond_flow(), 0, 3).max_flow, 10)
+
+  fn test_push_relabel_matches_dinic() -> Unit =
+    let g = clrs_network()
+    Std.Test.assert_eq(push_relabel(g, 0, 5).max_flow, dinic(g, 0, 5).max_flow)

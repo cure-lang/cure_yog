@@ -449,3 +449,86 @@ mod Yog.Flow
               pickup
                 cand < dv -> %[Std.Map.put(dists, v, cand), Std.Map.put(parent, v, u)]
                 else      -> %[dists, parent]
+
+  # -- Push-Relabel Max-Flow --------------------------------------------------
+  ## Maximum flow from `source` to `sink` using the Push-Relabel (preflow-push)
+  ## algorithm.
+  fn push_relabel(g: Graph, source: Int, sink: Int) -> FlowResult = pickup
+    source == sink ->
+      FlowResult{max_flow: 0, residual: build_residual(g)}
+    else ->
+      let res0: Map(Int, Map(Int, Int)) = build_residual(g)
+      let n: Int = node_count(g)
+      let h0: Map(Int, Int) = Std.Map.put(no_int_map(), source, n)
+      pr_start(pr_saturate_source(res_nbrs(res0, source), source, res0, no_int_map()), h0, node_ids(g), source, sink)
+
+  local fn pr_start(init: Tuple(Map(Int, Map(Int, Int)), Map(Int, Int)), h: Map(Int, Int), ids: List(Int), source: Int, sink: Int) -> FlowResult = match init
+    %[res, excess] -> pr_loop(ids, res, h, excess, source, sink)
+
+  @total true
+  local fn pr_saturate_source(nbrs: List(Tuple(Int, Int)), source: Int, res: Map(Int, Map(Int, Int)), excess: Map(Int, Int)) -> Tuple(Map(Int, Map(Int, Int)), Map(Int, Int)) = match nbrs
+    []         -> %[res, excess]
+    [e | rest] -> pr_sat_after(rest, source, pr_sat_one(e, source, res, excess))
+
+  @total true
+  local fn pr_sat_after(rest: List(Tuple(Int, Int)), source: Int, st: Tuple(Map(Int, Map(Int, Int)), Map(Int, Int))) -> Tuple(Map(Int, Map(Int, Int)), Map(Int, Int)) = match st
+    %[res2, ex2] -> pr_saturate_source(rest, source, res2, ex2)
+
+  @total true
+  local fn pr_sat_one(e: Tuple(Int, Int), source: Int, res: Map(Int, Map(Int, Int)), excess: Map(Int, Int)) -> Tuple(Map(Int, Map(Int, Int)), Map(Int, Int)) = match e
+    %[v, cap] ->
+      pickup
+        cap <= 0 ->
+          %[res, excess]
+        else ->
+          %[add_cap(add_cap(res, source, v, -cap), v, source, cap), Std.Map.put(excess, v, Std.Map.get_or(excess, v, 0) + cap)]
+
+  local fn pr_loop(ids: List(Int), res: Map(Int, Map(Int, Int)), h: Map(Int, Int), excess: Map(Int, Int), source: Int, sink: Int) -> FlowResult = match pr_find_active(ids, excess, source, sink)
+    None()  -> FlowResult{max_flow: Std.Map.get_or(excess, sink, 0), residual: res}
+    Some(u) -> pr_discharge(u, ids, res, h, excess, source, sink)
+
+  @total true
+  local fn pr_find_active(ids: List(Int), excess: Map(Int, Int), source: Int, sink: Int) -> Option(Int) = match ids
+    [] ->
+      None()
+    [u | rest] ->
+      pickup
+        u != source and u != sink and Std.Map.get_or(excess, u, 0) > 0 -> Some(u)
+        else -> pr_find_active(rest, excess, source, sink)
+
+  local fn pr_discharge(u: Int, ids: List(Int), res: Map(Int, Map(Int, Int)), h: Map(Int, Int), excess: Map(Int, Int), source: Int, sink: Int) -> FlowResult =
+    let hu: Int = Std.Map.get_or(h, u, 0)
+    match pr_find_admissible(res_nbrs(res, u), hu, h)
+      Some(v) ->
+        let delta: Int = min_int(Std.Map.get_or(excess, u, 0), get_cap(res, u, v))
+        let res2: Map(Int, Map(Int, Int)) = add_cap(add_cap(res, u, v, -delta), v, u, delta)
+        let ex1: Map(Int, Int) = Std.Map.put(excess, u, Std.Map.get_or(excess, u, 0) - delta)
+        let ex2: Map(Int, Int) = Std.Map.put(ex1, v, Std.Map.get_or(ex1, v, 0) + delta)
+        pr_loop(ids, res2, h, ex2, source, sink)
+      None() ->
+        let min_h: Int = pr_min_nbr_h(res_nbrs(res, u), h, 1000000000)
+        pr_loop(ids, res, Std.Map.put(h, u, min_h + 1), excess, source, sink)
+
+  @total true
+  local fn pr_find_admissible(nbrs: List(Tuple(Int, Int)), hu: Int, h: Map(Int, Int)) -> Option(Int) = match nbrs
+    []         -> None()
+    [e | rest] -> pr_check_adm(e, rest, hu, h)
+
+  @total true
+  local fn pr_check_adm(e: Tuple(Int, Int), rest: List(Tuple(Int, Int)), hu: Int, h: Map(Int, Int)) -> Option(Int) = match e
+    %[v, cap] ->
+      pickup
+        cap > 0 and hu == Std.Map.get_or(h, v, 0) + 1 -> Some(v)
+        else -> pr_find_admissible(rest, hu, h)
+
+  @total true
+  local fn pr_min_nbr_h(nbrs: List(Tuple(Int, Int)), h: Map(Int, Int), best: Int) -> Int = match nbrs
+    []         -> best
+    [e | rest] -> pr_min_nbr_h(rest, h, pr_min_h_one(e, h, best))
+
+  @total true
+  local fn pr_min_h_one(e: Tuple(Int, Int), h: Map(Int, Int), best: Int) -> Int = match e
+    %[v, cap] ->
+      pickup
+        cap > 0 -> min_int(best, Std.Map.get_or(h, v, 0))
+        else    -> best

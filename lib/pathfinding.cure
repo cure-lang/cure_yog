@@ -826,3 +826,79 @@ mod Yog.Pathfinding
   local fn lca_walk_up(u: Int, v: Int, parent: Map(Int, Int)) -> Int = pickup
     u == v -> u
     else   -> lca_walk_up(Std.Map.get_or(parent, u, u), Std.Map.get_or(parent, v, v), parent)
+
+  # -- Chinese Postman Problem ------------------------------------------------
+  ## Minimum total weight of a closed walk traversing every edge of an
+  ## undirected connected weighted graph at least once.
+  ## Returns `None()` if the graph is disconnected.
+  fn chinese_postman_weight(g: Graph) -> Option(Int) =
+    let ids: List(Int) = node_ids(g)
+    match ids
+      [] ->
+        Some(0)
+      [first | _] ->
+        let reach: Map(Int, Int) = unweighted_distances(g, first)
+        pickup
+          Std.Map.size(reach) != Std.List.length(ids) ->
+            None()
+          else ->
+            let base_w: Int = sum_undirected_weights(edges(g), 0)
+            let odds: List(Int) = odd_degree_nodes(ids, g)
+            match odds
+              [] ->
+                Some(base_w)
+              _ ->
+                let dists: Map(Int, Map(Int, Int)) = cpp_odd_dists(odds, g, no_matrix())
+                Some(base_w + cpp_min_matching(odds, dists))
+
+  @total true
+  local fn sum_undirected_weights(es: List(Tuple(Int, Int, Int)), acc: Int) -> Int = match es
+    []         -> acc
+    [e | rest] -> sum_undirected_weights(rest, acc + undir_w_one(e))
+
+  @total true
+  local fn undir_w_one(e: Tuple(Int, Int, Int)) -> Int = match e
+    %[u, v, w] ->
+      pickup
+        u < v -> w
+        else  -> 0
+
+  @total true
+  local fn odd_degree_nodes(ids: List(Int), g: Graph) -> List(Int) = match ids
+    [] ->
+      []
+    [v | rest] ->
+      pickup
+        Std.Map.size(neighbors(g, v)) % 2 == 1 -> [v | odd_degree_nodes(rest, g)]
+        else                                   -> odd_degree_nodes(rest, g)
+
+  local fn cpp_odd_dists(odds: List(Int), g: Graph, acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match odds
+    []         -> acc
+    [u | rest] -> cpp_odd_dists(rest, g, Std.Map.put(acc, u, shortest_paths(g, u)))
+
+  local fn cpp_pair_dist(u: Int, v: Int, dists: Map(Int, Map(Int, Int))) -> Int = match Std.Map.fetch(dists, u)
+    None()  -> 1000000000
+    Some(m) -> Std.Map.get_or(m, v, 1000000000)
+
+  ## Exact minimum-weight perfect matching on the even-sized list `odds`.
+  local fn cpp_min_matching(odds: List(Int), dists: Map(Int, Map(Int, Int))) -> Int = match odds
+    []         -> 0
+    [u | rest] -> cpp_try_partner(u, rest, rest, dists, 1000000000)
+
+  local fn cpp_try_partner(u: Int, cands: List(Int), all_rest: List(Int), dists: Map(Int, Map(Int, Int)), best: Int) -> Int = match cands
+    [] ->
+      best
+    [v | more] ->
+      let w: Int = cpp_pair_dist(u, v, dists) + cpp_min_matching(cpp_drop(all_rest, v), dists)
+      pickup
+        w < best -> cpp_try_partner(u, more, all_rest, dists, w)
+        else     -> cpp_try_partner(u, more, all_rest, dists, best)
+
+  @total true
+  local fn cpp_drop(xs: List(Int), target: Int) -> List(Int) = match xs
+    [] ->
+      []
+    [x | rest] ->
+      pickup
+        x == target -> rest
+        else        -> [x | cpp_drop(rest, target)]

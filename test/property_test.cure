@@ -177,3 +177,10 @@ mod Yog.PropertyTest
     Std.Test.assert_eq(Std.Map.size(c), 4)
     Std.Test.assert(Std.Map.get_or(c, 0, -1) != Std.Map.get_or(c, 1, -1))
     Std.Test.assert(Std.Map.get_or(c, 1, -1) != Std.Map.get_or(c, 2, -1))
+
+  # -- Tree Decomposition & Treewidth -----------------------------------------
+  fn test_treewidth_path_is_1() -> Unit = Std.Test.assert_eq(treewidth_upper(path4()), 1)
+
+  fn test_treewidth_cycle4_is_2() -> Unit = Std.Test.assert_eq(treewidth_upper(cycle4()), 2)
+
+  fn test_treewidth_k4_is_3() -> Unit = Std.Test.assert_eq(treewidth_upper(complete_n(4)), 3)

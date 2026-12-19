@@ -216,3 +216,18 @@ mod Yog.PathfindingTest
     Std.Test.assert_eq(lca(t, 0, 3, 4), Some(1))
     Std.Test.assert_eq(lca(t, 0, 3, 2), Some(0))
     Std.Test.assert_eq(lca(t, 0, 1, 4), Some(1))
+
+  # -- Chinese Postman Problem ------------------------------------------------
+  ## On a triangle (all even degrees), optimal tour equals sum of edge weights (6).
+  fn test_cpp_eulerian_triangle() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 2) |> add_edge(2, 0, 3)
+    Std.Test.assert_eq(chinese_postman_weight(g), Some(6))
+
+  ## On a path 0-1-2 (weights 2, 3), odd nodes are 0 and 2 (dist 5), so tour = 5 + 5 = 10.
+  fn test_cpp_path_doubles_edges() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 2) |> add_edge(1, 2, 3)
+    Std.Test.assert_eq(chinese_postman_weight(g), Some(10))
+
+  fn test_cpp_disconnected_returns_none() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(chinese_postman_weight(g), None())
