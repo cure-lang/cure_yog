@@ -1,0 +1,712 @@
+mod Yog.Pathfinding
+  ###
+  Shortest-path algorithms beyond Dijkstra.
+
+  - **Bellman-Ford** — handles negative weights and detects negative cycles.
+  - **Floyd-Warshall** — all-pairs shortest paths, O(V^3).
+  - **A\*** — heuristic-guided single-pair search.
+  - **Unweighted BFS distances** — the unit-weight case, no heap.
+
+  ## Bellman-Ford and negative cycles
+
+  Bellman-Ford relaxes every edge V-1 times. If a V-th pass still improves
+  anything, the graph has a reachable negative cycle — and the distances are
+  meaningless, so the function returns `None()` rather than a wrong answer.
+
+  ## Floyd-Warshall and the diagonal
+
+  Floyd-Warshall's inner loop is `d[i][j] = min(d[i][j], d[i][k] + d[k][j])`.
+  The `k` loop must be outermost for this to be correct — a common mistake is
+  to put it innermost, which computes something else entirely. The `k` loop
+  here is the outer recursion.
+
+  ## Totality
+
+  The loops recurse on computed values (a relaxation pass result, a node
+  index), so they are runtime-only. The structural helpers certify.
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+  use Yog.PairingHeap
+  use Yog.Pathfinding.Dijkstra
+
+  # -- Bellman-Ford -----------------------------------------------------------
+  ## Shortest distances from `source`, or `None()` if a negative cycle is
+  ## reachable.
+  ##
+  ## Returns `Some(distances)` where `distances` maps each reachable node to
+  ## its shortest distance. Unreachable nodes are absent.
+  fn bellman_ford(g: Graph, source: Int) -> Option(Map(Int, Int)) =
+    let start = Std.Map.put(no_int_map(), source, 0)
+    let relaxed = relax_rounds(g, edges(g), start, Std.Map.size(g.nodes))
+    match has_negative_cycle(g, edges(g), relaxed)
+      true  -> None()
+      false -> Some(relaxed)
+
+  ## Relax every edge `n - 1` times.
+  ##
+  ## `n - 1` passes suffice for any graph without a negative cycle: each pass
+  ## guarantees one more edge in the shortest-path tree is correct.
+  fn relax_rounds(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int), n: Int) -> Map(Int, Int) = match n
+    0 -> dists
+    _ -> relax_rounds(g, es, relax_pass(es, dists), n - 1)
+
+  ## One relaxation pass over every edge.
+  @total true
+  fn relax_pass(es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Map(Int, Int) = relax_edges(es, dists)
+
+  ## Walk the edge list, relaxing each in turn.
+  @total true
+  local fn relax_edges(es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Map(Int, Int) = match es
+    []         -> dists
+    [e | rest] -> relax_edges(rest, relax_edge(e, dists))
+
+  ## Relax one edge `from -> to` with weight `w`.
+  ##
+  ## If `from` is reachable and `to` is either unreachable or has a longer
+  ## distance, lower `to`'s distance. An unreachable `from` means the edge
+  ## cannot be traversed yet.
+  @total true
+  local fn relax_edge(e: Tuple(Int, Int, Int), dists: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[from, to, w] ->
+      match Std.Map.fetch(dists, from)
+        None()   -> dists
+        Some(df) -> lower_to(dists, to, df + w)
+
+  ## Lower `to`'s distance to `candidate` when that is an improvement.
+  @total true
+  local fn lower_to(dists: Map(Int, Int), to: Int, candidate: Int) -> Map(Int, Int) = match Std.Map.fetch(dists, to)
+    None() ->
+      Std.Map.put(dists, to, candidate)
+    Some(dt) ->
+      match candidate < dt
+        true  -> Std.Map.put(dists, to, candidate)
+        false -> dists
+
+  ## `true` when any edge can still be relaxed after `n - 1` passes.
+  ##
+  ## One more pass that changes something means a negative cycle is reachable.
+  @total true
+  fn has_negative_cycle(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int)) -> Bool = not_equal_maps(dists, relax_pass(es, dists))
+
+  ## `true` when the two maps differ.
+  @total true
+  local fn not_equal_maps(a: Map(Int, Int), b: Map(Int, Int)) -> Bool = match Std.Map.size(a) == Std.Map.size(b)
+    false -> true
+    true  -> any_differs(Std.Map.entries(a), b)
+
+  ## `true` when any entry of `es` has a different value in `b`.
+  @total true
+  local fn any_differs(es: List(Tuple(Int, Int)), b: Map(Int, Int)) -> Bool = match es
+    [] ->
+      false
+    [e | rest] ->
+      match e
+        %[k, v] ->
+          match Std.Map.fetch(b, k)
+            None() ->
+              true
+            Some(bv) ->
+              match bv == v
+                true  -> any_differs(rest, b)
+                false -> true
+
+  # -- Floyd-Warshall ---------------------------------------------------------
+  ## All-pairs shortest distances.
+  ##
+  ## Returns `Map(Int, Map(Int, Int))`: for each source, its distances to every
+  ## reachable node. The diagonal is 0 for every node.
+  ##
+  ## `ids` and the starting matrix are passed as parameters to `fw_k` rather
+  ## than bound with `let`: Cure's `let` is substitution-based, so a
+  ## `let`-bound value used inside a recursive call is re-evaluated at each
+  ## use. That silently produced an empty matrix here.
+  fn floyd_warshall(g: Graph) -> Map(Int, Map(Int, Int)) = fw_k(g, Std.Map.keys(g.nodes), initial_matrix(g, Std.Map.keys(g.nodes)))
+
+  ## The `k` loop: allow each node in turn as an intermediate.
+  ##
+  ## `k` must be the outermost loop for Floyd-Warshall to be correct.
+  ##
+  ## `all` is the full node list, which the `i` and `j` loops must range over
+  ## on every `k` iteration. `todo` is the remaining `k` values. Recursing on
+  ## `todo` while passing it as the `i` list (the obvious mistake) makes the
+  ## inner loops shrink with `k`, so the closure is incomplete.
+  fn fw_k(g: Graph, ids: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = fw_k_walk(g, ids, ids, d)
+
+  ## Walk the `k` list, with `all` held constant for the inner loops.
+  fn fw_k_walk(g: Graph, all: List(Int), todo: List(Int), d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
+    []         -> d
+    [k | rest] -> fw_k_walk(g, all, rest, fw_i(all, k, d))
+
+  ## The `i` loop: for each source, try going through `k`.
+  ##
+  ## `all` is the full node list, which the `j` loop must range over on every
+  ## `i` iteration. `todo` is the remaining `i` values. Passing `todo` as the
+  ## `j` list (the obvious mistake) makes `j` shrink with `i`, so most pairs
+  ## are never considered and the closure is incomplete.
+  @total true
+  local fn fw_i(all: List(Int), k: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = fw_i_walk(all, all, k, d)
+
+  ## Walk the `i` list.
+  @total true
+  local fn fw_i_walk(all: List(Int), todo: List(Int), k: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
+    []         -> d
+    [i | rest] -> fw_i_walk(all, rest, k, fw_j(all, i, k, d))
+
+  ## The `j` loop: update `d[i][j]` through `k`.
+  @total true
+  local fn fw_j(ids: List(Int), i: Int, k: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = fw_j_walk(ids, i, k, d)
+
+  ## Walk the `j` list.
+  @total true
+  local fn fw_j_walk(ids: List(Int), i: Int, k: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+    []         -> d
+    [j | rest] -> fw_j_walk(rest, i, k, fw_update(i, j, k, d))
+
+  ## `d[i][j] = min(d[i][j], d[i][k] + d[k][j])`.
+  @total true
+  local fn fw_update(i: Int, j: Int, k: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match via(i, k, j, d)
+    None()          -> d
+    Some(candidate) -> improve(i, j, candidate, d)
+
+  ## `d[i][k] + d[k][j]`, or `None()` when either leg is unreachable.
+  @total true
+  local fn via(i: Int, k: Int, j: Int, d: Map(Int, Map(Int, Int))) -> Option(Int) = match dist_in(d, i, k)
+    None() ->
+      None()
+    Some(dik) ->
+      match dist_in(d, k, j)
+        None()    -> None()
+        Some(dkj) -> Some(dik + dkj)
+
+  ## `d[i][j]`, or `None()` when absent.
+  @total true
+  local fn dist_in(d: Map(Int, Map(Int, Int)), i: Int, j: Int) -> Option(Int) = match Std.Map.fetch(d, i)
+    None()    -> None()
+    Some(row) -> Std.Map.fetch(row, j)
+
+  ## Lower `d[i][j]` to `candidate` when that is an improvement.
+  @total true
+  local fn improve(i: Int, j: Int, candidate: Int, d: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match Std.Map.fetch(d, i)
+    None() ->
+      d
+    Some(row) ->
+      match Std.Map.fetch(row, j)
+        None() ->
+          Std.Map.put(d, i, Std.Map.put(row, j, candidate))
+        Some(current) ->
+          match candidate < current
+            true  -> Std.Map.put(d, i, Std.Map.put(row, j, candidate))
+            false -> d
+
+  ## The starting matrix: 0 on the diagonal, edge weights elsewhere.
+  @total true
+  local fn initial_matrix(g: Graph, ids: List(Int)) -> Map(Int, Map(Int, Int)) = build_rows(g, ids, no_int_matrix())
+
+  ## Build one row per node.
+  @total true
+  local fn build_rows(g: Graph, ids: List(Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+    []         -> acc
+    [i | rest] -> build_rows(g, rest, Std.Map.put(acc, i, row_for(g, i, ids)))
+
+  ## The distance row for node `i`: 0 to itself, the edge weight to its
+  ## neighbors, and nothing elsewhere.
+  @total true
+  local fn row_for(g: Graph, i: Int, ids: List(Int)) -> Map(Int, Int) = fill_row(g, i, ids, no_int_map())
+
+  ## Walk the `j` list, filling in `d[i][j]`.
+  @total true
+  local fn fill_row(g: Graph, i: Int, ids: List(Int), row: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> row
+    [j | rest] -> fill_row(g, i, rest, cell(g, i, j, row))
+
+  ## Set `row[j]`: 0 when `i == j`, the edge weight when there is an edge,
+  ## and nothing otherwise.
+  @total true
+  local fn cell(g: Graph, i: Int, j: Int, row: Map(Int, Int)) -> Map(Int, Int) = match i == j
+    true ->
+      Std.Map.put(row, j, 0)
+    false ->
+      match edge_weight(g, i, j)
+        None()  -> row
+        Some(w) -> Std.Map.put(row, j, w)
+
+  ## An empty `Map(Int, Map(Int, Int))`.
+  @total true
+  local fn no_int_matrix() -> Map(Int, Map(Int, Int)) = Std.Map.new()
+
+  ## An empty `Map(Int, Int)`.
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  # -- A* ---------------------------------------------------------------------
+  ## A* search from `source` to `target` with heuristic `h`.
+  ##
+  ## `h(node)` estimates the remaining distance to `target`. With `h = 0` this
+  ## degenerates to Dijkstra, which is the property the tests check.
+  ##
+  ## Returns the shortest distance, or `None()` when `target` is unreachable.
+  fn astar(g: Graph, source: Int, target: Int, h: (Int) -> Int) -> Option(Int) = match source == target
+    true  -> Some(0)
+    false -> astar_loop(g, target, h, push(empty(), h(source), source), no_int_map())
+
+  ## The A* loop.
+  ##
+  ## The heap is ordered by `g + h` (the estimated total), while the `settled`
+  ## map records the true `g` (the cost so far). A node is settled the first
+  ## time it is popped, because the heuristic is admissible.
+  fn astar_loop(g: Graph, target: Int, h: (Int) -> Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
+    None() ->
+      None()
+    Some(%[f, u, rest]) ->
+      match Std.Map.has_key(settled, u)
+        true  -> astar_loop(g, target, h, rest, settled)
+        false -> astar_settle(g, target, h, u, rest, Std.Map.put(settled, u, f - h(u)))
+
+  ## Settle `u` at its true cost `g`, and either finish or relax its neighbors.
+  fn astar_settle(g: Graph, target: Int, h: (Int) -> Int, u: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) =
+    let gu = Std.Map.get(settled, u)
+    match u == target
+      true  -> Some(gu)
+      false -> astar_loop(g, target, h, push_neighbors(g, u, gu, h, rest), settled)
+
+  ## Push every neighbor of `u` with its estimated total `g + w + h(v)`.
+  @total true
+  local fn push_neighbors(g: Graph, u: Int, gu: Int, h: (Int) -> Int, heap: Heap) -> Heap = push_all(Std.Map.entries(neighbors(g, u)), gu, h, heap)
+
+  ## Walk the neighbor entries, pushing each.
+  @total true
+  local fn push_all(es: List(Tuple(Int, Int)), gu: Int, h: (Int) -> Int, heap: Heap) -> Heap = match es
+    []         -> heap
+    [e | rest] -> push_all(rest, gu, h, push_one(e, gu, h, heap))
+
+  ## Push one neighbor with its estimated total.
+  @total true
+  local fn push_one(e: Tuple(Int, Int), gu: Int, h: (Int) -> Int, heap: Heap) -> Heap = match e
+    %[v, w] -> push(heap, gu + w + h(v), v)
+
+  # -- Unweighted distances ---------------------------------------------------
+  ## Shortest distances from `source` in an unweighted graph.
+  ##
+  ## BFS with a frontier list — no heap needed, since every edge has weight 1.
+  ## Each layer of the frontier is one step further out, so a node's distance
+  ## is its layer number.
+  fn unweighted_distances(g: Graph, source: Int) -> Map(Int, Int) = bfs_dist(g, [source], Std.Map.put(no_int_map(), source, 0), 0)
+
+  ## The BFS distance loop.
+  ##
+  ## `frontier` is the current layer, `dists` the distances found so far, and
+  ## `depth` the distance of this layer. Every unseen neighbor of this layer
+  ## gets distance `depth + 1`.
+  fn bfs_dist(g: Graph, frontier: List(Int), dists: Map(Int, Int), depth: Int) -> Map(Int, Int) = match frontier
+    [] ->
+      dists
+    _ ->
+      let found = layer_neighbors(g, frontier, dists)
+      bfs_dist(g, found, mark_layer(found, dists, depth + 1), depth + 1)
+
+  ## The unseen neighbors of every node in the layer.
+  @total true
+  local fn layer_neighbors(g: Graph, frontier: List(Int), dists: Map(Int, Int)) -> List(Int) = layer_walk(g, frontier, dists, [])
+
+  ## Walk the layer, collecting unseen neighbors.
+  @total true
+  local fn layer_walk(g: Graph, frontier: List(Int), dists: Map(Int, Int), acc: List(Int)) -> List(Int) = match frontier
+    [] ->
+      Std.List.reverse(acc)
+    [u | rest] ->
+      layer_walk(g, rest, dists, collect_unseen(Std.Map.keys(neighbors(g, u)), dists, acc))
+
+  ## Append the ids not yet in `dists` to `acc`.
+  @total true
+  local fn collect_unseen(ids: List(Int), dists: Map(Int, Int), acc: List(Int)) -> List(Int) = match ids
+    [] ->
+      acc
+    [id | rest] ->
+      match Std.Map.has_key(dists, id)
+        true  -> collect_unseen(rest, dists, acc)
+        false -> collect_unseen(rest, dists, [id | acc])
+
+  ## Give every id in `ids` the distance `d`.
+  @total true
+  local fn mark_layer(ids: List(Int), dists: Map(Int, Int), d: Int) -> Map(Int, Int) = match ids
+    []          -> dists
+    [id | rest] -> mark_layer(rest, Std.Map.put(dists, id, d), d)
+
+  # -- Widest path ------------------------------------------------------------
+  ## The widest path from `source` to `target`: the path maximising the
+  ## *minimum* edge weight along it.
+  ##
+  ## The bottleneck variant of Dijkstra. The priority queue is a max-heap on
+  ## the bottleneck value, so the heap key is negated — `PairingHeap` is a
+  ## min-heap.
+  ##
+  ## Returns the bottleneck capacity, or `None()` when `target` is
+  ## unreachable.
+  fn widest_path(g: Graph, source: Int, target: Int) -> Option(Int) = match source == target
+    true  -> Some(max_capacity(g, source))
+    false -> widest_loop(g, target, push(empty(), 0 - infinity(), source), no_int_map())
+
+  ## The "infinite" capacity for the source.
+  ##
+  ## The source's bottleneck must be larger than any edge weight, so that
+  ## `min(cap, w)` on the first hop gives `w`. Pushing the source with key `0`
+  ## (the obvious choice) makes every bottleneck `min(0, w) = 0` — the whole
+  ## search returns 0.
+  @total true
+  local fn infinity() -> Int = 1000000000
+
+  ## The largest edge weight leaving `id` — the capacity of a single-node path.
+  @total true
+  local fn max_capacity(g: Graph, id: Int) -> Int = max_of_values(Std.Map.values(neighbors(g, id)), 0)
+
+  ## The largest value in `vs`, starting from `acc`.
+  @total true
+  local fn max_of_values(vs: List(Int), acc: Int) -> Int = match vs
+    []         -> acc
+    [v | rest] -> max_of_values(rest, max_of(acc, v))
+
+  ## The larger of two ints.
+  @total true
+  local fn max_of(a: Int, b: Int) -> Int = match a > b
+    true  -> a
+    false -> b
+
+  ## The widest-path loop.
+  ##
+  ## The heap is keyed by `-bottleneck` so the min-heap pops the widest first.
+  ## `settled` holds the final bottleneck for each node.
+  fn widest_loop(g: Graph, target: Int, heap: Heap, settled: Map(Int, Int)) -> Option(Int) = match pop(heap)
+    None() ->
+      None()
+    Some(%[neg, u, rest]) ->
+      match Std.Map.has_key(settled, u)
+        true  -> widest_loop(g, target, rest, settled)
+        false -> widest_settle(g, target, u, 0 - neg, rest, Std.Map.put(settled, u, 0 - neg))
+
+  ## Settle `u` at its bottleneck, and either finish or relax its neighbors.
+  fn widest_settle(g: Graph, target: Int, u: Int, cap: Int, rest: Heap, settled: Map(Int, Int)) -> Option(Int) = match u == target
+    true  -> Some(cap)
+    false -> widest_loop(g, target, push_widest(g, u, cap, rest), settled)
+
+  ## Push every neighbor of `u` with its bottleneck `min(cap, w)`.
+  @total true
+  local fn push_widest(g: Graph, u: Int, cap: Int, heap: Heap) -> Heap = widest_push_all(Std.Map.entries(neighbors(g, u)), cap, heap)
+
+  ## Walk the neighbor entries, pushing each.
+  @total true
+  local fn widest_push_all(es: List(Tuple(Int, Int)), cap: Int, heap: Heap) -> Heap = match es
+    []         -> heap
+    [e | rest] -> widest_push_all(rest, cap, widest_push_one(e, cap, heap))
+
+  ## Push one neighbor, keyed by `-min(cap, w)`.
+  @total true
+  local fn widest_push_one(e: Tuple(Int, Int), cap: Int, heap: Heap) -> Heap = match e
+    %[v, w] -> push(heap, 0 - min_of(cap, w), v)
+
+  ## The smaller of two ints.
+  @total true
+  local fn min_of(a: Int, b: Int) -> Int = match a < b
+    true  -> a
+    false -> b
+
+  # -- Bidirectional Dijkstra -------------------------------------------------
+  ## The shortest distance from `source` to `target`, searching from both ends.
+  ##
+  ## Two Dijkstra frontiers — one forward from `source`, one backward from
+  ## `target` on the transpose — advance alternately. When a node is settled by
+  ## both, `dist_f[u] + dist_b[u]` is a candidate answer; the search stops when
+  ## the frontiers' minimum keys exceed the best candidate found.
+  ##
+  ## Returns `None()` when `target` is unreachable.
+  fn bidirectional(g: Graph, source: Int, target: Int) -> Option(Int) = match source == target
+    true ->
+      Some(0)
+    false ->
+      bidir_loop(g, transpose(g), source, target, push(empty(), 0, source), push(empty(), 0, target), no_int_map(), no_int_map(), None())
+
+  ## The bidirectional loop: advance the forward frontier one pop.
+  ##
+  ## Both frontiers must advance — the backward one searches the transpose from
+  ## `target`. Advancing only the forward frontier (the obvious shortcut) makes
+  ## the backward map stay empty, so the two searches never meet and the loop
+  ## runs to exhaustion returning `None()`.
+  ##
+  ## The loop alternates: one forward step, then one backward step.
+  fn bidir_loop(g: Graph, gt: Graph, source: Int, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match bidir_forward(g, source, fh, fd, bd, best)
+    None                     -> best
+    Some(%[fh2, fd2, best2]) -> bidir_backward(g, gt, target, fh2, bh, fd2, bd, best2)
+
+  ## One forward step: pop the forward heap, settle, relax into `g`.
+  fn bidir_forward(g: Graph, source: Int, fh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Tuple(Heap, Map(Int, Int), Option(Int))) = match pop(fh)
+    None ->
+      None()
+    Some(%[d, u, rest]) ->
+      match Std.Map.has_key(fd, u)
+        true ->
+          bidir_forward(g, source, rest, fd, bd, best)
+        false ->
+          Some(%[relax_bidir(g, u, d, rest), Std.Map.put(fd, u, d), bidir_meet_at(u, d, bd, best)])
+
+  ## One backward step: pop the backward heap, settle, relax into the transpose.
+  ##
+  ## The recursion passes the **original** `g` back into `bidir_loop`: the next
+  ## forward step must relax into `g`, not into the transpose. Passing `gt`
+  ## there (the obvious mistake) makes the forward search walk the wrong graph
+  ## after the first backward step.
+  fn bidir_backward(g: Graph, gt: Graph, target: Int, fh: Heap, bh: Heap, fd: Map(Int, Int), bd: Map(Int, Int), best: Option(Int)) -> Option(Int) = match pop(bh)
+    None ->
+      best
+    Some(%[d, u, rest]) ->
+      match Std.Map.has_key(bd, u)
+        true ->
+          bidir_backward(g, gt, target, fh, rest, fd, bd, best)
+        false ->
+          bidir_loop(g, gt, target, target, fh, relax_bidir(gt, u, d, rest), fd, Std.Map.put(bd, u, d), bidir_meet_at(u, d, fd, best))
+
+  ## If `u` is already settled by the other side, `d + other[u]` is a candidate.
+  @total true
+  local fn bidir_meet_at(u: Int, d: Int, other: Map(Int, Int), best: Option(Int)) -> Option(Int) = match Std.Map.fetch(other, u)
+    None     -> best
+    Some(od) -> better(best, d + od)
+
+  ## Relax `u`'s neighbors into the forward frontier.
+  @total true
+  local fn relax_bidir(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = bidir_relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
+
+  ## Walk the neighbor entries, pushing each improved label.
+  @total true
+  local fn bidir_relax_all(es: List(Tuple(Int, Int)), d: Int, heap: Heap) -> Heap = match es
+    []         -> heap
+    [e | rest] -> bidir_relax_all(rest, d, bidir_relax_one(e, d, heap))
+
+  ## Push one neighbor with distance `d + w`.
+  @total true
+  local fn bidir_relax_one(e: Tuple(Int, Int), d: Int, heap: Heap) -> Heap = match e
+    %[v, w] -> push(heap, d + w, v)
+
+  ## Keep the smaller of `best` and `candidate`.
+  @total true
+  local fn better(best: Option(Int), candidate: Int) -> Option(Int) = match best
+    None ->
+      Some(candidate)
+    Some(b) ->
+      match candidate < b
+        true  -> Some(candidate)
+        false -> best
+
+  # -- Path reconstruction ----------------------------------------------------
+  ## The shortest path from `source` to `target` as a node list, or `[]` when
+  ## unreachable.
+  ##
+  ## Reconstructs the path by walking `predecessors` backwards from `target`.
+  ## The predecessor map is built during the Dijkstra sweep: each node records
+  ## the neighbour it was reached from.
+  fn shortest_path_nodes(g: Graph, source: Int, target: Int) -> List(Int) = match source == target
+    true ->
+      [source]
+    false ->
+      match walk_back(g, source, target, no_int_map(), no_bool_map())
+        None    -> []
+        Some(p) -> p
+
+  ## Walk backwards from `target` to `source` over the predecessor edges.
+  ##
+  ## The distances must be the **weighted** ones (`shortest_paths`), not the
+  ## unweighted BFS distances: `pick_pred` compares `dist[p] + w == dist[node]`
+  ## where `w` is the edge weight, and that only holds for the weighted
+  ## distances. Using the BFS distances (the obvious shortcut) gives a path of
+  ## the right length but the wrong nodes.
+  fn walk_back(g: Graph, source: Int, target: Int, _acc: Map(Int, Int), _seen: Map(Int, Bool)) -> Option(List(Int)) =
+    let dists: Map(Int, Int) = shortest_paths(g, source)
+    match Std.Map.has_key(dists, target)
+      true  -> Some(rebuild(g, source, target, dists, []))
+      false -> None()
+
+  ## Rebuild the path by repeatedly taking the predecessor that shortens the
+  ## distance by exactly the edge weight.
+  fn rebuild(g: Graph, source: Int, node: Int, dists: Map(Int, Int), acc: List(Int)) -> List(Int) = match node == source
+    true ->
+      [source | acc]
+    false ->
+      match pick_pred(g, node, dists)
+        None    -> [node | acc]
+        Some(p) -> rebuild(g, source, p, dists, [node | acc])
+
+  ## The predecessor of `node` that lies on a shortest path from the source.
+  ##
+  ## A predecessor `p` qualifies when `dist[p] + w(p, node) == dist[node]`.
+  fn pick_pred(g: Graph, node: Int, dists: Map(Int, Int)) -> Option(Int) = match Std.Map.fetch(dists, node)
+    None()   -> None()
+    Some(dn) -> pick_pred_walk(Std.Map.entries(predecessors(g, node)), dists, dn)
+
+  ## Walk the predecessor entries, returning the first that satisfies the
+  ## shortest-path condition.
+  fn pick_pred_walk(es: List(Tuple(Int, Int)), dists: Map(Int, Int), dn: Int) -> Option(Int) = match es
+    [] ->
+      None()
+    [e | rest] ->
+      match e
+        %[p, w] ->
+          match Std.Map.fetch(dists, p)
+            None() ->
+              pick_pred_walk(rest, dists, dn)
+            Some(dp) ->
+              match dp + w == dn
+                true  -> Some(p)
+                false -> pick_pred_walk(rest, dists, dn)
+
+  # -- Yen's k-shortest paths -------------------------------------------------
+  ## The `k` shortest loopless paths from `source` to `target`.
+  ##
+  ## Yen's algorithm: find the shortest path, then for each spur node along it
+  ## find the shortest path with that spur's prefix fixed and the edges that
+  ## would repeat an earlier path removed. Each candidate is a deviation from a
+  ## path already found.
+  ##
+  ## Returns a list of paths, each a `List(Int)` from `source` to `target`.
+  fn yen_k_shortest(g: Graph, source: Int, target: Int, k: Int) -> List(List(Int)) = match k < 1
+    true  -> []
+    false -> yen_loop(g, source, target, k, first_path(g, source, target), [])
+
+  ## The first path, as a one-element list — or `[]` when unreachable.
+  fn first_path(g: Graph, source: Int, target: Int) -> List(List(Int)) = match shortest_path_nodes(g, source, target)
+    [] -> []
+    p  -> [p]
+
+  ## The Yen loop: `found` is the accepted paths, `candidates` the pending ones.
+  fn yen_loop(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match Std.List.length(found) >= k
+    true  -> found
+    false -> yen_step(g, source, target, k, found, candidates)
+
+  ## One Yen step: generate deviations from the last path, then accept the best.
+  fn yen_step(g: Graph, source: Int, target: Int, k: Int, found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match found
+    [] ->
+      []
+    [last | _] ->
+      let fresh = yen_deviations(g, source, target, last, found, candidates)
+      match fresh
+        [] ->
+          found
+        _ ->
+          yen_loop(g, source, target, k, Std.List.append(found, [Std.List.head(fresh, [])]), fresh)
+
+  ## Generate the deviation candidates from `path`.
+  fn yen_deviations(g: Graph, source: Int, target: Int, path: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = yen_spur_walk(g, source, target, path, path, found, candidates)
+
+  ## Walk the spur positions along `path`.
+  fn yen_spur_walk(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
+    [] ->
+      candidates
+    [_ | rest] ->
+      yen_spur_walk(g, source, target, path, rest, found, yen_spur_step(g, source, target, path, todo, found, candidates))
+
+  ## One spur step: block the edges that would repeat an accepted path.
+  ##
+  ## The spur node is the head of `todo`. The prefix is `path` up to and
+  ## including it. Every accepted path that shares that prefix contributes its
+  ## next edge to the blocked set.
+  fn yen_spur_step(g: Graph, source: Int, target: Int, path: List(Int), todo: List(Int), found: List(List(Int)), candidates: List(List(Int))) -> List(List(Int)) = match todo
+    [] ->
+      candidates
+    [spur | _] ->
+      let prefix = prefix_through(path, spur)
+      let blocked = blocked_edges(found, prefix)
+      let spur_path = spur_shortest(g, spur, target, blocked, prefix)
+      match spur_path
+        [] -> candidates
+        p  -> add_unique(candidates, p)
+
+  ## `path` truncated after `spur`.
+  fn prefix_through(path: List(Int), spur: Int) -> List(Int) = prefix_walk(path, spur, [])
+
+  ## Walk `path`, collecting nodes up to and including `spur`.
+  @total true
+  local fn prefix_walk(path: List(Int), spur: Int, acc: List(Int)) -> List(Int) = match path
+    [] ->
+      Std.List.reverse(acc)
+    [h | t] ->
+      match h == spur
+        true  -> Std.List.reverse([h | acc])
+        false -> prefix_walk(t, spur, [h | acc])
+
+  ## The edges to block: for every accepted path sharing `prefix`, its next
+  ## edge after the prefix.
+  fn blocked_edges(found: List(List(Int)), prefix: List(Int)) -> List(Tuple(Int, Int)) = blocked_walk(found, prefix, [])
+
+  ## Walk the accepted paths, collecting the blocked edges.
+  @total true
+  local fn blocked_walk(found: List(List(Int)), prefix: List(Int), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match found
+    []         -> acc
+    [p | rest] -> blocked_walk(rest, prefix, blocked_one(p, prefix, acc))
+
+  ## Add the blocked edge of one accepted path, when it shares the prefix.
+  @total true
+  local fn blocked_one(p: List(Int), prefix: List(Int), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match next_after_prefix(p, prefix)
+    None    -> acc
+    Some(e) -> [e | acc]
+
+  ## The edge `p` takes after `prefix`, or `None()` when `p` does not start
+  ## with `prefix`.
+  @total true
+  local fn next_after_prefix(p: List(Int), prefix: List(Int)) -> Option(Tuple(Int, Int)) = next_walk(p, prefix, 0)
+
+  ## Walk both lists in step; when `prefix` is exhausted, the next edge of `p`
+  ## is the blocked one.
+  @total true
+  local fn next_walk(p: List(Int), prefix: List(Int), last: Int) -> Option(Tuple(Int, Int)) = match prefix
+    [] ->
+      match p
+        [h | _] -> Some(%[last, h])
+        []      -> None()
+    [ph | pt] ->
+      match p
+        [h | rest] ->
+          match h == ph
+            true  -> next_walk(rest, pt, h)
+            false -> None()
+        [] ->
+          None()
+
+  ## The shortest spur path from `spur` to `target`, avoiding `blocked` edges.
+  ##
+  ## Runs a Dijkstra over the graph with the blocked edges removed, then
+  ## prepends the prefix.
+  fn spur_shortest(g: Graph, spur: Int, target: Int, blocked: List(Tuple(Int, Int)), prefix: List(Int)) -> List(Int) =
+    let g2 = remove_blocked(g, blocked)
+    match shortest_path_nodes(g2, spur, target)
+      [] -> []
+      p  -> Std.List.append(prefix, Std.List.drop(p, 1))
+
+  ## A copy of `g` with the blocked edges removed.
+  fn remove_blocked(g: Graph, blocked: List(Tuple(Int, Int))) -> Graph = blocked_remove_walk(blocked, g)
+
+  ## Walk the blocked edges, removing each.
+  @total true
+  local fn blocked_remove_walk(blocked: List(Tuple(Int, Int)), g: Graph) -> Graph = match blocked
+    [] ->
+      g
+    [e | rest] ->
+      match e
+        %[a, b] -> blocked_remove_walk(rest, remove_edge(g, a, b))
+
+  ## Append `p` to `cs` unless it is already there.
+  @total true
+  local fn add_unique(cs: List(List(Int)), p: List(Int)) -> List(List(Int)) = match contains_path(cs, p)
+    true  -> cs
+    false -> Std.List.append(cs, [p])
+
+  ## `true` when `cs` contains `p`.
+  @total true
+  local fn contains_path(cs: List(List(Int)), p: List(Int)) -> Bool = match cs
+    [] ->
+      false
+    [c | rest] ->
+      match c == p
+        true  -> true
+        false -> contains_path(rest, p)
+
+  ## An empty `Map(Int, Bool)`.
+  @total true
+  local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()

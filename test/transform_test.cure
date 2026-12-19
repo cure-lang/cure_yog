@@ -1,0 +1,164 @@
+mod Yog.TransformTest
+  ###
+  Tests for `Yog.Transform`.
+
+  The properties mirror the Elixir suite's `transform_test.exs`: the transitive
+  closure is idempotent, `closure(reduction(g)) == closure(g)`, an ego graph
+  contains the seed, and contracting two nodes reduces the count by one.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Transform
+
+  ## A directed path 0 -> 1 -> 2 -> 3.
+  fn path4() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+
+  ## A directed diamond: 0 -> 1, 0 -> 2, 1 -> 3, 2 -> 3.
+  fn diamond() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(1, 3, 1) |> add_edge(2, 3, 1)
+
+  # -- Ego graph --------------------------------------------------------------
+  ## A 0-hop ego graph is just the node.
+  fn test_ego_zero_hops() -> Unit =
+    let e = ego_graph(path4(), 0, 0)
+    Std.Test.assert_eq(node_count(e), 1)
+    Std.Test.assert(has_node(e, 0))
+
+  ## A 1-hop ego graph of node 1 in a *directed* path is {1,2} — only
+  ## out-edges count, so node 0 is not reached.
+  fn test_ego_one_hop() -> Unit =
+    let e = ego_graph(path4(), 1, 1)
+    Std.Test.assert_eq(node_count(e), 2)
+    Std.Test.assert(has_node(e, 1))
+    Std.Test.assert(has_node(e, 2))
+
+  ## A 1-hop ego graph of node 1 in an *undirected* path is {0,1,2}.
+  fn test_ego_one_hop_undirected() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    let e = ego_graph(g, 1, 1)
+    Std.Test.assert_eq(node_count(e), 3)
+    Std.Test.assert(has_node(e, 0))
+    Std.Test.assert(has_node(e, 2))
+
+  ## A large k covers the whole connected graph.
+  fn test_ego_large_k() -> Unit =
+    let e = ego_graph(path4(), 0, 10)
+    Std.Test.assert_eq(node_count(e), 4)
+
+  ## The ego graph contains the seed node.
+  fn test_ego_contains_seed() -> Unit = Std.Test.assert(has_node(ego_graph(path4(), 2, 1), 2))
+
+  ## The ego graph keeps only the edges between its members.
+  fn test_ego_keeps_internal_edges() -> Unit =
+    let e = ego_graph(path4(), 1, 1)
+    Std.Test.assert_eq(edge_weight(e, 1, 2), Some(1))
+    Std.Test.assert_eq(edge_weight(e, 0, 1), None())
+
+  # -- Transitive closure -----------------------------------------------------
+  ## The closure of a path adds the shortcut edges.
+  fn test_closure_adds_shortcuts() -> Unit =
+    let c = transitive_closure(path4())
+    Std.Test.assert_eq(edge_weight(c, 0, 2), Some(1))
+    Std.Test.assert_eq(edge_weight(c, 0, 3), Some(1))
+
+  ## The closure keeps the original edges.
+  fn test_closure_keeps_original_edges() -> Unit =
+    let c = transitive_closure(path4())
+    Std.Test.assert_eq(edge_weight(c, 0, 1), Some(1))
+
+  ## The closure is idempotent.
+  fn test_closure_idempotent() -> Unit =
+    let g = path4()
+    let c1 = transitive_closure(g)
+    let c2 = transitive_closure(c1)
+    Std.Test.assert_eq(edge_count(c2), edge_count(c1))
+
+  ## The closure of a diamond adds 0 -> 3.
+  fn test_closure_diamond() -> Unit =
+    let c = transitive_closure(diamond())
+    Std.Test.assert_eq(edge_weight(c, 0, 3), Some(1))
+
+  ## The closure adds no self-loops.
+  fn test_closure_no_self_loops() -> Unit =
+    let c = transitive_closure(path4())
+    Std.Test.assert_eq(edge_weight(c, 0, 0), None())
+
+  ## The closure of an edgeless graph is the graph.
+  fn test_closure_edgeless() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(edge_count(transitive_closure(g)), 0)
+
+  # -- Transitive reduction ---------------------------------------------------
+  ## The reduction of a closed path is the original path.
+  fn test_reduction_of_closure() -> Unit =
+    let g = path4()
+    let r = transitive_reduction(transitive_closure(g))
+    Std.Test.assert_eq(edge_count(r), edge_count(g))
+
+  ## The reduction removes the shortcut edge.
+  fn test_reduction_removes_shortcuts() -> Unit =
+    let c = transitive_closure(path4())
+    let r = transitive_reduction(c)
+    Std.Test.assert_eq(edge_weight(r, 0, 2), None())
+    Std.Test.assert_eq(edge_weight(r, 0, 1), Some(1))
+
+  ## `closure(reduction(g)) == closure(g)` — the round-trip property.
+  fn test_closure_of_reduction() -> Unit =
+    let g = transitive_closure(path4())
+    let r = transitive_reduction(g)
+    let c2 = transitive_closure(r)
+    Std.Test.assert_eq(edge_count(c2), edge_count(g))
+
+  ## The reduction of a diamond removes 0 -> 3 if present.
+  fn test_reduction_diamond() -> Unit =
+    let c = transitive_closure(diamond())
+    let r = transitive_reduction(c)
+    Std.Test.assert_eq(edge_weight(r, 0, 3), None())
+
+  # -- Contract ---------------------------------------------------------------
+  ## Contracting two nodes reduces the node count by one.
+  fn test_contract_reduces_count() -> Unit =
+    let g = contract(path4(), 1, 2)
+    Std.Test.assert_eq(node_count(g), 3)
+
+  ## Contracting removes the second node.
+  fn test_contract_removes_b() -> Unit =
+    let g = contract(path4(), 1, 2)
+    Std.Test.assert_eq(has_node(g, 2), false)
+    Std.Test.assert(has_node(g, 1))
+
+  ## Contracting rewires the edges onto the surviving node.
+  fn test_contract_rewires() -> Unit =
+    let g = contract(path4(), 1, 2)
+    Std.Test.assert_eq(edge_weight(g, 1, 3), Some(1))
+
+  ## Contracting a node with itself is a no-op.
+  fn test_contract_self() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(node_count(contract(g, 1, 1)), node_count(g))
+
+  # -- Quotient ---------------------------------------------------------------
+  ## The quotient has one node per community.
+  fn test_quotient_node_count() -> Unit =
+    let g = path4()
+    let q = quotient(g, [[0, 1], [2, 3]])
+    Std.Test.assert_eq(node_count(q), 2)
+
+  ## The quotient keeps the inter-community edge.
+  fn test_quotient_edges() -> Unit =
+    let g = path4()
+    let q = quotient(g, [[0, 1], [2, 3]])
+    Std.Test.assert_eq(edge_weight(q, 0, 2), Some(1))
+
+  ## The quotient drops intra-community edges.
+  fn test_quotient_drops_internal() -> Unit =
+    let g = path4()
+    let q = quotient(g, [[0, 1], [2, 3]])
+    Std.Test.assert_eq(edge_weight(q, 0, 1), None())
+
+  ## The quotient of a single-community partition has one node.
+  fn test_quotient_single_community() -> Unit =
+    let g = path4()
+    let q = quotient(g, [[0, 1, 2, 3]])
+    Std.Test.assert_eq(node_count(q), 1)
+    Std.Test.assert_eq(edge_count(q), 0)

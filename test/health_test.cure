@@ -1,0 +1,141 @@
+mod Yog.HealthTest
+  ###
+  Tests for `Yog.Health`.
+
+  The properties mirror the Elixir suite's `health_test.exs`: the diameter of
+  a path P_n is n-1, the radius is floor(n/2), a complete graph has diameter
+  and radius 1, a regular graph has assortativity 0, and a star has negative
+  assortativity.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Health
+
+  ## An undirected path 0 - 1 - ... - (n-1).
+  fn path_n(n: Int) -> Graph =
+    let g = undirected()
+    let g = add_nodes(0, n, g)
+    add_path_edges(0, n, g)
+
+  ## Add nodes `0..n-1`.
+  fn add_nodes(i: Int, n: Int, g: Graph) -> Graph = match i == n
+    true  -> g
+    false -> add_nodes(i + 1, n, add_node(g, i, i))
+
+  ## Add edges `i -> i+1` for `i` in `0..n-2`.
+  fn add_path_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 == n
+    true  -> g
+    false -> add_path_edges(i + 1, n, add_edge(g, i, i + 1, 1))
+
+  ## The complete graph K_n.
+  fn complete_n(n: Int) -> Graph =
+    let g = add_nodes(0, n, undirected())
+    add_all_edges(0, n, g)
+
+  ## Add every edge `i < j`.
+  fn add_all_edges(i: Int, n: Int, g: Graph) -> Graph = match i == n
+    true  -> g
+    false -> add_all_edges(i + 1, n, add_row_edges(i, i + 1, n, g))
+
+  ## Add edges from `i` to every `j` in `j..n-1`.
+  fn add_row_edges(i: Int, j: Int, n: Int, g: Graph) -> Graph = match j == n
+    true  -> g
+    false -> add_row_edges(i, j + 1, n, add_edge(g, i, j, 1))
+
+  ## A star: centre 0, leaves 1..n.
+  fn star_n(n: Int) -> Graph =
+    let g = add_nodes(0, n + 1, undirected())
+    add_star_edges(1, n + 1, g)
+
+  ## Add edges from the centre 0 to each leaf.
+  fn add_star_edges(i: Int, n: Int, g: Graph) -> Graph = match i == n
+    true  -> g
+    false -> add_star_edges(i + 1, n, add_edge(g, 0, i, 1))
+
+  # -- Eccentricity -----------------------------------------------------------
+  ## The middle of a path has smaller eccentricity than an end.
+  fn test_path_eccentricity() -> Unit =
+    let e = eccentricity(path_n(5))
+    Std.Test.assert(Std.Map.get_or(e, 2, 99) < Std.Map.get_or(e, 0, 99))
+
+  ## Every node of a complete graph has eccentricity 1.
+  fn test_complete_eccentricity() -> Unit =
+    let e = eccentricity(complete_n(4))
+    Std.Test.assert_eq(Std.Map.get_or(e, 0, -1), 1)
+    Std.Test.assert_eq(Std.Map.get_or(e, 3, -1), 1)
+
+  ## An isolated node has eccentricity 0.
+  fn test_isolated_eccentricity() -> Unit =
+    let g = undirected() |> add_node(0, 0)
+    Std.Test.assert_eq(Std.Map.get_or(eccentricity(g), 0, -1), 0)
+
+  # -- Diameter and radius ----------------------------------------------------
+  ## The diameter of P_5 is 4.
+  fn test_path_diameter() -> Unit = Std.Test.assert_eq(diameter(path_n(5)), 4)
+
+  ## The radius of P_5 is 2.
+  fn test_path_radius() -> Unit = Std.Test.assert_eq(radius(path_n(5)), 2)
+
+  ## A complete graph has diameter and radius 1.
+  fn test_complete_diameter_radius() -> Unit =
+    Std.Test.assert_eq(diameter(complete_n(4)), 1)
+    Std.Test.assert_eq(radius(complete_n(4)), 1)
+
+  ## The diameter of an empty graph is 0.
+  fn test_empty_diameter() -> Unit = Std.Test.assert_eq(diameter(undirected()), 0)
+
+  ## The diameter of a star is 2 — leaf to leaf.
+  fn test_star_diameter() -> Unit = Std.Test.assert_eq(diameter(star_n(4)), 2)
+
+  # -- Average path length ----------------------------------------------------
+  ## A complete graph has average path length 1.
+  fn test_complete_apl() -> Unit = Std.Test.assert_eq(average_path_length(complete_n(4)), Some(1000))
+
+  ## An empty graph has no average path length.
+  fn test_empty_apl() -> Unit = Std.Test.assert_eq(average_path_length(undirected()), None())
+
+  ## A path has a positive average path length.
+  fn test_path_apl() -> Unit = match average_path_length(path_n(5))
+    None()  -> Std.Test.assert(false)
+    Some(a) -> Std.Test.assert(a > 0)
+
+  ## The average path length of a star is between 1 and 2.
+  fn test_star_apl() -> Unit = match average_path_length(star_n(4))
+    None() ->
+      Std.Test.assert(false)
+    Some(a) ->
+      Std.Test.assert(a > 1000)
+      Std.Test.assert(a < 2000)
+
+  # -- Global efficiency ------------------------------------------------------
+  ## A complete graph has global efficiency 1000 (every distance is 1).
+  fn test_complete_efficiency() -> Unit = Std.Test.assert_eq(global_efficiency(complete_n(4)), 1000)
+
+  ## An empty graph has global efficiency 0.
+  fn test_empty_efficiency() -> Unit = Std.Test.assert_eq(global_efficiency(undirected()), 0)
+
+  ## A star has efficiency below a complete graph's.
+  fn test_star_efficiency() -> Unit = Std.Test.assert(global_efficiency(star_n(4)) < 1000)
+
+  # -- Assortativity ----------------------------------------------------------
+  ## A regular graph (a cycle) has assortativity 0 — the correlation is
+  ## undefined when every degree is the same.
+  fn test_regular_assortativity() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1) |> add_edge(3, 0, 1)
+    Std.Test.assert_eq(assortativity(g), 0)
+
+  ## A star's assortativity is 0 — the correlation is undefined there.
+  ##
+  ## Every edge has the same degree pair (4, 1), so neither variable has any
+  ## variance and both numerator and denominator are zero. The Elixir suite's
+  ## "star has negative assortativity" holds only when the leaf degrees vary.
+  fn test_star_assortativity() -> Unit = Std.Test.assert_eq(assortativity(star_n(4)), 0)
+
+  ## An empty graph has assortativity 0.
+  fn test_empty_assortativity() -> Unit = Std.Test.assert_eq(assortativity(undirected()), 0)
+
+  ## A graph with a single edge has assortativity 0 — both ends have degree 1.
+  fn test_single_edge_assortativity() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    Std.Test.assert_eq(assortativity(g), 0)

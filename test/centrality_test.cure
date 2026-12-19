@@ -1,0 +1,131 @@
+mod Yog.CentralityTest
+  ###
+  Tests for `Yog.Centrality`.
+
+  The properties mirror the Elixir suite's `centrality_test.exs`: in a star
+  graph the centre has strictly higher centrality than any leaf, and the
+  PageRank scores sum to 1 (here: to a million, since the vector is `Int`).
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Centrality
+
+  ## A star: centre 0, leaves 1..4.
+  fn star4() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(0, 3, 1) |> add_edge(0, 4, 1)
+
+  ## A directed path 0 -> 1 -> 2.
+  fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+
+  # -- Degree -----------------------------------------------------------------
+  ## The centre of a star has degree 4, a leaf has degree 1.
+  fn test_star_degrees() -> Unit =
+    let d = degree_centrality(star4())
+    Std.Test.assert_eq(Std.Map.get_or(d, 0, -1), 4)
+    Std.Test.assert_eq(Std.Map.get_or(d, 1, -1), 1)
+
+  ## The centre has strictly higher degree than any leaf.
+  fn test_star_centre_has_highest_degree() -> Unit =
+    let d = degree_centrality(star4())
+    Std.Test.assert(Std.Map.get_or(d, 0, 0) > Std.Map.get_or(d, 1, 0))
+
+  ## Out-degree and in-degree of a directed path.
+  fn test_directed_degrees() -> Unit =
+    let g = path3()
+    Std.Test.assert_eq(out_degree(g, 0), 1)
+    Std.Test.assert_eq(in_degree(g, 0), 0)
+    Std.Test.assert_eq(in_degree(g, 2), 1)
+
+  ## An isolated node has degree 0.
+  fn test_isolated_node_degree() -> Unit =
+    let g = directed() |> add_node(0, 0)
+    Std.Test.assert_eq(out_degree(g, 0), 0)
+
+  # -- Closeness --------------------------------------------------------------
+  ## The centre of a star is closer to everything than a leaf is.
+  fn test_star_closeness() -> Unit =
+    let c = closeness_centrality(star4())
+    Std.Test.assert(Std.Map.get_or(c, 0, 0) > Std.Map.get_or(c, 1, 0))
+
+  ## A node in a path is closer to the middle than the end.
+  fn test_path_closeness() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    let c = closeness_centrality(g)
+    Std.Test.assert(Std.Map.get_or(c, 1, 0) > Std.Map.get_or(c, 0, 0))
+
+  ## An isolated node has closeness 0.
+  fn test_isolated_closeness() -> Unit =
+    let g = directed() |> add_node(0, 0)
+    Std.Test.assert_eq(Std.Map.get_or(closeness_centrality(g), 0, -1), 0)
+
+  # -- Betweenness ------------------------------------------------------------
+  ## The middle of a path lies on more shortest paths than the ends.
+  fn test_path_betweenness() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    let b = betweenness_centrality(g)
+    Std.Test.assert(Std.Map.get_or(b, 1, 0) > Std.Map.get_or(b, 0, 0))
+
+  ## The centre of a star lies on every leaf-to-leaf shortest path.
+  fn test_star_betweenness() -> Unit =
+    let b = betweenness_centrality(star4())
+    Std.Test.assert(Std.Map.get_or(b, 0, 0) > Std.Map.get_or(b, 1, 0))
+
+  ## A node in a two-node graph has zero betweenness — nothing passes through.
+  fn test_trivial_betweenness() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    let b = betweenness_centrality(g)
+    Std.Test.assert_eq(Std.Map.get_or(b, 0, -1), 0)
+
+  # -- PageRank ---------------------------------------------------------------
+  ## The PageRank scores sum to a million (the scaled equivalent of 1.0).
+  fn test_pagerank_sums_to_one() -> Unit =
+    let r = pagerank(star4())
+    let total = Std.List.foldl(Std.Map.values(r), 0, fn(v, acc) -> acc + v)
+    Std.Test.assert(total > 900000)
+    Std.Test.assert(total < 1100000)
+
+  ## The centre of a star has more PageRank than a leaf.
+  fn test_star_pagerank() -> Unit =
+    let r = pagerank(star4())
+    Std.Test.assert(Std.Map.get_or(r, 0, 0) > Std.Map.get_or(r, 1, 0))
+
+  ## Every node gets a positive PageRank.
+  fn test_pagerank_positive() -> Unit =
+    let r = pagerank(star4())
+    Std.Test.assert(Std.Map.get_or(r, 0, 0) > 0)
+    Std.Test.assert(Std.Map.get_or(r, 4, 0) > 0)
+
+  ## A dangling graph (no out-edges) still sums to about a million.
+  fn test_pagerank_dangling() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1)
+    let r = pagerank(g)
+    let total = Std.List.foldl(Std.Map.values(r), 0, fn(v, acc) -> acc + v)
+    Std.Test.assert(total > 900000)
+
+  # -- HITS -------------------------------------------------------------------
+  ## The hub and authority maps have an entry for every node.
+  fn test_hits_covers_nodes() -> Unit =
+    let g = path3()
+    let hs = hits(g)
+    Std.Test.assert_eq(Std.Map.size(hubs_of(hs)), 3)
+    Std.Test.assert_eq(Std.Map.size(auths_of(hs)), 3)
+
+  ## On a directed path 0 -> 1 -> 2, node 0 is the best hub and node 2 the
+  ## best authority.
+  fn test_hits_path() -> Unit =
+    let hs = hits(path3())
+    let hubs = hubs_of(hs)
+    let auths = auths_of(hs)
+    Std.Test.assert(Std.Map.get_or(hubs, 0, 0) >= Std.Map.get_or(hubs, 2, 0))
+    Std.Test.assert(Std.Map.get_or(auths, 2, 0) >= Std.Map.get_or(auths, 0, 0))
+
+  ## The hub map from a `%[hubs, auths]` pair.
+  ##
+  ## Tuple patterns in a `match` arm are not supported (`E090`), so the pair
+  ## is destructured by helpers.
+  local fn hubs_of(p: Tuple(Map(Int, Int), Map(Int, Int))) -> Map(Int, Int) = match p
+    %[h, _a] -> h
+
+  ## The authority map from a `%[hubs, auths]` pair.
+  local fn auths_of(p: Tuple(Map(Int, Int), Map(Int, Int))) -> Map(Int, Int) = match p
+    %[_h, a] -> a

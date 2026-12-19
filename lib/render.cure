@@ -1,0 +1,132 @@
+mod Yog.Render
+  ###
+  Graph rendering: Graphviz DOT, Mermaid, and ASCII.
+
+  - **to_dot** — the Graphviz DOT format, for `dot -Tpng` and friends.
+  - **to_mermaid** — a Mermaid `graph` / `flowchart` block.
+  - **to_ascii** — a plain-text adjacency listing.
+
+  ## Node ids are `Int`, so they print directly
+
+  `Std.String.from_int` turns a node id into text. Edges print their weight
+  when it is not 1 — a unit-weight graph stays readable.
+
+  ## Why the output is a `String`, not a file
+
+  These functions build text; writing it is the caller's job. That keeps the
+  module pure and testable — a render test compares strings, not files.
+
+  ## Totality
+
+  Every renderer is a structural recursion over the node or edge list, so they
+  all certify.
+  ###
+
+  use Std.{Map, List, String, Result}
+  use Yog.Graph
+
+  # -- Graphviz DOT -----------------------------------------------------------
+  ## The graph in Graphviz DOT format.
+  ##
+  ## `digraph` for a directed graph, `graph` for an undirected one. Each node
+  ## and edge is one line.
+  @total true
+  fn to_dot(g: Graph) -> String = Std.String.concat(dot_head(g), dot_body(g))
+
+  ## The opening line plus the node and edge lines plus the closing brace.
+  @total true
+  fn dot_head(g: Graph) -> String = match g.kind
+    Directed()   -> "digraph G {\n"
+    Undirected() -> "graph G {\n"
+
+  ## The node lines, the edge lines, and the closing brace.
+  @total true
+  fn dot_body(g: Graph) -> String = Std.String.concat(Std.String.concat(dot_nodes(Std.Map.keys(g.nodes)), dot_edges(edges(g))), "}\n")
+
+  ## One `n0;` line per node.
+  @total true
+  fn dot_nodes(ids: List(Int)) -> String = match ids
+    [] ->
+      ""
+    [id | rest] ->
+      Std.String.concat("  ", Std.String.concat(Std.String.concat("n", Std.String.from_int(id)), Std.String.concat(";\n", dot_nodes(rest))))
+
+  ## One edge line per edge.
+  @total true
+  fn dot_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> Std.String.concat(dot_edge(e), dot_edges(rest))
+
+  ## One edge line: `n0 -> n1 [label="5"];`.
+  @total true
+  fn dot_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[a, b, w] ->
+      Std.String.concat("  ", Std.String.concat(Std.String.concat("n", Std.String.from_int(a)), Std.String.concat(" -> ", Std.String.concat(Std.String.concat("n", Std.String.from_int(b)), Std.String.concat(dot_weight(w), ";\n")))))
+
+  ## The `[label="w"]` suffix, or empty when the weight is 1.
+  @total true
+  fn dot_weight(w: Int) -> String = match w == 1
+    true  -> ""
+    false -> Std.String.concat(" [label=\"", Std.String.concat(Std.String.from_int(w), "\"]"))
+
+  # -- Mermaid ----------------------------------------------------------------
+  ## The graph as a Mermaid `flowchart` block.
+  ##
+  ## `flowchart LR` for a directed graph, `flowchart TD` for an undirected one.
+  @total true
+  fn to_mermaid(g: Graph) -> String = Std.String.concat(mermaid_head(g), mermaid_body(g))
+
+  ## The opening line.
+  @total true
+  fn mermaid_head(g: Graph) -> String = match g.kind
+    Directed()   -> "flowchart LR\n"
+    Undirected() -> "flowchart TD\n"
+
+  ## The edge lines and the closing newline.
+  @total true
+  fn mermaid_body(g: Graph) -> String = Std.String.concat(mermaid_edges(edges(g)), "\n")
+
+  ## One line per edge: `  n0 --> n1`.
+  @total true
+  fn mermaid_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> Std.String.concat(mermaid_edge(e), mermaid_edges(rest))
+
+  ## One Mermaid edge line.
+  @total true
+  fn mermaid_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[a, b, w] ->
+      Std.String.concat("  n", Std.String.concat(Std.String.from_int(a), Std.String.concat(mermaid_arrow(w), Std.String.concat("n", Std.String.concat(Std.String.from_int(b), "\n")))))
+
+  ## The arrow: `-->|w|` when the weight is not 1, else `-->`.
+  @total true
+  fn mermaid_arrow(w: Int) -> String = match w == 1
+    true  -> " --> "
+    false -> Std.String.concat(" -->|", Std.String.concat(Std.String.from_int(w), "| "))
+
+  # -- ASCII ------------------------------------------------------------------
+  ## A plain-text adjacency listing: one line per node, its neighbours after.
+  @total true
+  fn to_ascii(g: Graph) -> String = ascii_lines(Std.Map.keys(g.nodes), g)
+
+  ## One line per node.
+  @total true
+  fn ascii_lines(ids: List(Int), g: Graph) -> String = match ids
+    []          -> ""
+    [id | rest] -> Std.String.concat(ascii_line(id, g), ascii_lines(rest, g))
+
+  ## One node's line: `0 -> 1(1) 2(4)`.
+  @total true
+  fn ascii_line(id: Int, g: Graph) -> String = Std.String.concat(Std.String.from_int(id), Std.String.concat(" -> ", Std.String.concat(ascii_nbrs(Std.Map.entries(neighbors(g, id))), "\n")))
+
+  ## The neighbour list of one node, space-separated.
+  @total true
+  fn ascii_nbrs(es: List(Tuple(Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> Std.String.concat(ascii_nbr(e), ascii_nbrs(rest))
+
+  ## One neighbour: `1(1) `.
+  @total true
+  fn ascii_nbr(e: Tuple(Int, Int)) -> String = match e
+    %[v, w] ->
+      Std.String.concat(Std.String.from_int(v), Std.String.concat("(", Std.String.concat(Std.String.from_int(w), ") ")))

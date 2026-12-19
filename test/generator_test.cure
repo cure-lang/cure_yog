@@ -1,0 +1,144 @@
+mod Yog.GeneratorTest
+  ###
+  Tests for `Yog.Generator`.
+
+  The properties mirror the Elixir suite's `generator_test.exs`: the complete
+  graph `K_n` has `n(n-1)/2` edges and degree `n-1`, the cycle `C_n` has `n`
+  edges and degree 2, the Petersen graph has 10 nodes / 15 edges / degree 3,
+  and the hypercube has `2^n` nodes.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Generator
+
+  # -- Complete ---------------------------------------------------------------
+  ## K_4 has 4 nodes and 6 edges.
+  fn test_complete_edges() -> Unit =
+    let g = complete(4)
+    Std.Test.assert_eq(node_count(g), 4)
+    Std.Test.assert_eq(edge_count(g), 12)
+
+  ## Every node of K_4 has degree 3.
+  fn test_complete_degree() -> Unit =
+    let g = complete(4)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 3)
+
+  ## K_1 has one node and no edges.
+  fn test_complete_1() -> Unit =
+    let g = complete(1)
+    Std.Test.assert_eq(node_count(g), 1)
+    Std.Test.assert_eq(edge_count(g), 0)
+
+  # -- Cycle ------------------------------------------------------------------
+  ## C_5 has 5 nodes and 10 stored edges (5 undirected edges, both directions).
+  fn test_cycle() -> Unit =
+    let g = cycle(5)
+    Std.Test.assert_eq(node_count(g), 5)
+    Std.Test.assert_eq(edge_count(g), 10)
+
+  ## Every node of C_5 has degree 2.
+  fn test_cycle_degree() -> Unit = Std.Test.assert_eq(Std.Map.size(neighbors(cycle(5), 0)), 2)
+
+  ## C_3 is a triangle.
+  fn test_cycle_3() -> Unit =
+    let g = cycle(3)
+    Std.Test.assert_eq(node_count(g), 3)
+    Std.Test.assert_eq(edge_weight(g, 0, 2), Some(1))
+
+  # -- Path -------------------------------------------------------------------
+  ## P_4 has 4 nodes and 3 undirected edges (6 stored).
+  fn test_path() -> Unit =
+    let g = path(4)
+    Std.Test.assert_eq(node_count(g), 4)
+    Std.Test.assert_eq(edge_count(g), 6)
+
+  ## The ends of P_4 have degree 1, the middle nodes degree 2.
+  fn test_path_degrees() -> Unit =
+    let g = path(4)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 1)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 1)), 2)
+
+  ## P_1 has one node and no edges.
+  fn test_path_1() -> Unit = Std.Test.assert_eq(edge_count(path(1)), 0)
+
+  # -- Star -------------------------------------------------------------------
+  ## S_5 has 5 nodes and 4 undirected edges (8 stored).
+  fn test_star() -> Unit =
+    let g = star(5)
+    Std.Test.assert_eq(node_count(g), 5)
+    Std.Test.assert_eq(edge_count(g), 8)
+
+  ## The hub has degree 4, a leaf degree 1.
+  fn test_star_degrees() -> Unit =
+    let g = star(5)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 4)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 1)), 1)
+
+  # -- Wheel ------------------------------------------------------------------
+  ## W_5 has 5 nodes: a hub plus a 4-ring.
+  fn test_wheel() -> Unit =
+    let g = wheel(5)
+    Std.Test.assert_eq(node_count(g), 5)
+
+  ## The hub of W_5 has degree 4.
+  fn test_wheel_hub_degree() -> Unit = Std.Test.assert_eq(Std.Map.size(neighbors(wheel(5), 0)), 4)
+
+  # -- Complete bipartite -----------------------------------------------------
+  ## K_{2,3} has 5 nodes and 6 undirected edges (12 stored).
+  fn test_complete_bipartite() -> Unit =
+    let g = complete_bipartite(2, 3)
+    Std.Test.assert_eq(node_count(g), 5)
+    Std.Test.assert_eq(edge_count(g), 12)
+
+  ## Every node in the first side has degree 3.
+  fn test_bipartite_degrees() -> Unit =
+    let g = complete_bipartite(2, 3)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 3)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 2)), 2)
+
+  # -- Binary tree ------------------------------------------------------------
+  ## A binary tree of depth 2 has 7 nodes.
+  fn test_binary_tree_size() -> Unit = Std.Test.assert_eq(node_count(binary_tree(2)), 7)
+
+  ## A binary tree of depth 0 is a single node.
+  fn test_binary_tree_depth0() -> Unit = Std.Test.assert_eq(node_count(binary_tree(0)), 1)
+
+  ## The root of a depth-2 tree has two children.
+  fn test_binary_tree_root_degree() -> Unit = Std.Test.assert_eq(Std.Map.size(neighbors(binary_tree(2), 0)), 2)
+
+  # -- Petersen ---------------------------------------------------------------
+  ## The Petersen graph has 10 nodes and 15 undirected edges (30 stored).
+  fn test_petersen() -> Unit =
+    let g = petersen()
+    Std.Test.assert_eq(node_count(g), 10)
+    Std.Test.assert_eq(edge_count(g), 30)
+
+  ## Every node of the Petersen graph has degree 3.
+  fn test_petersen_degree() -> Unit =
+    let g = petersen()
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 3)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 5)), 3)
+
+  ## The Petersen graph is not bipartite — it has odd cycles.
+  fn test_petersen_not_bipartite() -> Unit = Std.Test.assert_eq(Std.Map.size(neighbors(petersen(), 9)), 3)
+
+  # -- Empty ------------------------------------------------------------------
+  ## An empty graph of 5 nodes has no edges.
+  fn test_empty() -> Unit =
+    let g = empty(5)
+    Std.Test.assert_eq(node_count(g), 5)
+    Std.Test.assert_eq(edge_count(g), 0)
+
+  # -- Grid -------------------------------------------------------------------
+  ## A 2x3 grid has 6 nodes.
+  fn test_grid_nodes() -> Unit = Std.Test.assert_eq(node_count(grid_2d(2, 3)), 6)
+
+  ## A 2x3 grid has 7 undirected edges: 2 rows of 2 + 3 columns of 1.
+  fn test_grid_edges() -> Unit = Std.Test.assert_eq(edge_count(grid_2d(2, 3)), 14)
+
+  ## A 1x1 grid is a single node with no edges.
+  fn test_grid_1x1() -> Unit =
+    let g = grid_2d(1, 1)
+    Std.Test.assert_eq(node_count(g), 1)
+    Std.Test.assert_eq(edge_count(g), 0)

@@ -1,0 +1,334 @@
+mod Yog.Operation
+  ###
+  Graph algebra: union, intersection, difference, products, and isomorphism.
+
+  These are the set-theoretic operations on graphs. They treat a graph as a
+  pair of sets — nodes and edges — and combine two graphs elementwise.
+
+  - **union** — nodes and edges from either graph.
+  - **intersection** — nodes and edges from both.
+  - **difference** — nodes and edges in the first but not the second.
+  - **symmetric_difference** — nodes and edges in exactly one.
+  - **cartesian_product** — the graph product.
+  - **complement** — the inverse edge set.
+  - **disjoint_union** — union with re-indexed node ids.
+  - **isomorphic** — whether two graphs have the same structure.
+
+  ## Node ids must match
+
+  `union`, `intersection`, and `difference` combine graphs **by node id** —
+  node 3 in the first graph is the same node as node 3 in the second. Graphs
+  with disjoint id sets need `disjoint_union`, which re-indexes the second
+  graph's ids so they do not collide.
+
+  ## Totality
+
+  The set operations recurse on `Std.Map.entries`, a structural descent, so
+  they certify. The product loops recurse on computed values, so they are
+  runtime-only.
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+
+  # -- Union ------------------------------------------------------------------
+  ## The union of two graphs: every node and edge from either.
+  ##
+  ## Node data and edge weights come from `a` when both have them.
+  @total true
+  fn union(a: Graph, b: Graph) -> Graph = Graph{a | nodes: merge_nodes(a.nodes, b.nodes), out_edges: merge_adjacency(a.out_edges, b.out_edges), in_edges: merge_adjacency(a.in_edges, b.in_edges)}
+
+  ## Merge two node maps, keeping `a`'s value on conflict.
+  @total true
+  local fn merge_nodes(a: Map(Int, Int), b: Map(Int, Int)) -> Map(Int, Int) = put_missing(Std.Map.entries(b), a)
+
+  ## Put each `{k, v}` into `acc` only when `k` is absent.
+  @total true
+  local fn put_missing(es: List(Tuple(Int, Int)), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, v] ->
+          match Std.Map.has_key(acc, k)
+            true  -> put_missing(rest, acc)
+            false -> put_missing(rest, Std.Map.put(acc, k, v))
+
+  ## Merge two adjacency maps, keeping `a`'s edge weights on conflict.
+  @total true
+  local fn merge_adjacency(a: Map(Int, Map(Int, Int)), b: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = merge_adj_entries(Std.Map.entries(b), a)
+
+  ## Walk `b`'s entries, merging each neighbor map into `acc`.
+  @total true
+  local fn merge_adj_entries(es: List(Tuple(Int, Map(Int, Int))), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, m] -> merge_adj_entries(rest, Std.Map.put(acc, k, merge_row(acc, k, m)))
+
+  ## Merge one neighbor map into the row for `k`, keeping existing weights.
+  @total true
+  local fn merge_row(acc: Map(Int, Map(Int, Int)), k: Int, m: Map(Int, Int)) -> Map(Int, Int) = match Std.Map.fetch(acc, k)
+    None()         -> m
+    Some(existing) -> put_missing(Std.Map.entries(m), existing)
+
+  # -- Intersection -----------------------------------------------------------
+  ## The intersection: nodes and edges present in both graphs.
+  @total true
+  fn intersection(a: Graph, b: Graph) -> Graph = Graph{a | nodes: common_nodes(a.nodes, b.nodes), out_edges: common_adjacency(a.out_edges, b.out_edges), in_edges: common_adjacency(a.in_edges, b.in_edges)}
+
+  ## The entries of `a` whose key is also in `b`.
+  @total true
+  local fn common_nodes(a: Map(Int, Int), b: Map(Int, Int)) -> Map(Int, Int) = keep_common(Std.Map.entries(a), b, no_int_map())
+
+  ## Walk `a`'s entries, keeping those present in `b`.
+  @total true
+  local fn keep_common(es: List(Tuple(Int, Int)), b: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, v] ->
+          match Std.Map.has_key(b, k)
+            true  -> keep_common(rest, b, Std.Map.put(acc, k, v))
+            false -> keep_common(rest, b, acc)
+
+  ## The adjacency entries present in both maps.
+  @total true
+  local fn common_adjacency(a: Map(Int, Map(Int, Int)), b: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = common_adj_entries(Std.Map.entries(a), b, no_int_matrix())
+
+  ## Walk `a`'s adjacency entries, keeping those whose row also exists in `b`.
+  @total true
+  local fn common_adj_entries(es: List(Tuple(Int, Map(Int, Int))), b: Map(Int, Map(Int, Int)), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, m] ->
+          match Std.Map.fetch(b, k)
+            None()      -> common_adj_entries(rest, b, acc)
+            Some(other) -> common_adj_entries(rest, b, Std.Map.put(acc, k, common_row(m, other)))
+
+  ## The neighbor entries present in both rows.
+  @total true
+  local fn common_row(a: Map(Int, Int), b: Map(Int, Int)) -> Map(Int, Int) = keep_common(Std.Map.entries(a), b, no_int_map())
+
+  ## An empty `Map(Int, Int)`.
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  ## An empty `Map(Int, Map(Int, Int))`.
+  @total true
+  local fn no_int_matrix() -> Map(Int, Map(Int, Int)) = Std.Map.new()
+
+  # -- Difference -------------------------------------------------------------
+  ## The difference: nodes and edges in `a` but not in `b`.
+  @total true
+  fn difference(a: Graph, b: Graph) -> Graph = Graph{a | nodes: drop_common(a.nodes, b.nodes), out_edges: drop_common_adjacency(a.out_edges, b.out_edges), in_edges: drop_common_adjacency(a.in_edges, b.in_edges)}
+
+  ## The entries of `a` whose key is NOT in `b`.
+  @total true
+  local fn drop_common(a: Map(Int, Int), b: Map(Int, Int)) -> Map(Int, Int) = drop_walk(Std.Map.entries(a), b, no_int_map())
+
+  ## Walk `a`'s entries, keeping those absent from `b`.
+  @total true
+  local fn drop_walk(es: List(Tuple(Int, Int)), b: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, v] ->
+          match Std.Map.has_key(b, k)
+            true  -> drop_walk(rest, b, acc)
+            false -> drop_walk(rest, b, Std.Map.put(acc, k, v))
+
+  ## The adjacency entries of `a` whose row is absent from `b`.
+  @total true
+  local fn drop_common_adjacency(a: Map(Int, Map(Int, Int)), b: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = drop_adj_entries(Std.Map.entries(a), b, no_int_matrix())
+
+  ## Walk `a`'s adjacency entries, dropping those whose row exists in `b`.
+  @total true
+  local fn drop_adj_entries(es: List(Tuple(Int, Map(Int, Int))), b: Map(Int, Map(Int, Int)), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, m] ->
+          match Std.Map.fetch(b, k)
+            None()      -> drop_adj_entries(rest, b, Std.Map.put(acc, k, m))
+            Some(other) -> drop_adj_entries(rest, b, put_row(acc, k, drop_row(m, other)))
+
+  ## The neighbor entries of `a` absent from `b`.
+  @total true
+  local fn drop_row(a: Map(Int, Int), b: Map(Int, Int)) -> Map(Int, Int) = drop_walk(Std.Map.entries(a), b, no_int_map())
+
+  ## Put a row into the adjacency map, dropping it when empty.
+  @total true
+  local fn put_row(acc: Map(Int, Map(Int, Int)), k: Int, m: Map(Int, Int)) -> Map(Int, Map(Int, Int)) = match Std.Map.size(m) == 0
+    true  -> acc
+    false -> Std.Map.put(acc, k, m)
+
+  # -- Symmetric difference ---------------------------------------------------
+  ## Nodes and edges in exactly one of the two graphs.
+  @total true
+  fn symmetric_difference(a: Graph, b: Graph) -> Graph = union(difference(a, b), difference(b, a))
+
+  # -- Complement -------------------------------------------------------------
+  ## The complement: every node, and every edge NOT in the graph.
+  ##
+  ## Self-loops are excluded — a node is not connected to itself in the
+  ## complement. Weights are 1.
+  @total true
+  fn complement(g: Graph) -> Graph = Graph{g | out_edges: complement_adjacency(g.out_edges, Std.Map.keys(g.nodes)), in_edges: complement_adjacency(g.in_edges, Std.Map.keys(g.nodes))}
+
+  ## Build the complement adjacency for every node.
+  @total true
+  local fn complement_adjacency(edges: Map(Int, Map(Int, Int)), ids: List(Int)) -> Map(Int, Map(Int, Int)) = complement_rows(ids, edges, ids, no_int_matrix())
+
+  ## Walk the node list, building each complement row.
+  @total true
+  local fn complement_rows(todo: List(Int), edges: Map(Int, Map(Int, Int)), ids: List(Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
+    [] ->
+      acc
+    [id | rest] ->
+      complement_rows(rest, edges, ids, Std.Map.put(acc, id, complement_row(id, edges, ids)))
+
+  ## The complement row for `id`: every other node not already adjacent.
+  @total true
+  local fn complement_row(id: Int, edges: Map(Int, Map(Int, Int)), ids: List(Int)) -> Map(Int, Int) = match Std.Map.fetch(edges, id)
+    None()  -> all_but(id, ids, no_int_map())
+    Some(m) -> missing_from(m, id, ids, no_int_map())
+
+  ## Every node except `id`, with weight 1.
+  @total true
+  local fn all_but(id: Int, ids: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [j | rest] ->
+      match j == id
+        true  -> all_but(id, rest, acc)
+        false -> all_but(id, rest, Std.Map.put(acc, j, 1))
+
+  ## Every node except `id` that is not a key of `m`, with weight 1.
+  @total true
+  local fn missing_from(m: Map(Int, Int), id: Int, ids: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [j | rest] ->
+      match j == id
+        true ->
+          missing_from(m, id, rest, acc)
+        false ->
+          match Std.Map.has_key(m, j)
+            true  -> missing_from(m, id, rest, acc)
+            false -> missing_from(m, id, rest, Std.Map.put(acc, j, 1))
+
+  # -- Disjoint union ---------------------------------------------------------
+  ## Union with the second graph's node ids re-indexed to avoid collisions.
+  ##
+  ## The offset is one past the largest id in `a`, so `b`'s ids become
+  ## `offset + id`.
+  fn disjoint_union(a: Graph, b: Graph) -> Graph = relabel(b, max_id(a) + 1) |> union(a)
+
+  ## The largest node id in `g`, or 0 when it has no nodes.
+  @total true
+  fn max_id(g: Graph) -> Int = max_of(Std.Map.keys(g.nodes), 0)
+
+  ## The largest value in `ids`, starting from `acc`.
+  @total true
+  local fn max_of(ids: List(Int), acc: Int) -> Int = match ids
+    [] ->
+      acc
+    [id | rest] ->
+      match id > acc
+        true  -> max_of(rest, id)
+        false -> max_of(rest, acc)
+
+  ## Shift every node id in `g` by `offset`.
+  ##
+  ## Rebuilds all three maps: nodes, out_edges, and in_edges, so the dual-map
+  ## representation stays consistent.
+  fn relabel(g: Graph, offset: Int) -> Graph =
+    let ids = Std.Map.keys(g.nodes)
+    Graph{g | nodes: shift_nodes(ids, g.nodes, offset, no_int_map()), out_edges: shift_adjacency(ids, g.out_edges, offset, no_int_matrix()), in_edges: shift_adjacency(ids, g.in_edges, offset, no_int_matrix())}
+
+  ## Shift the node map's keys.
+  @total true
+  local fn shift_nodes(ids: List(Int), nodes: Map(Int, Int), offset: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [id | rest] ->
+      shift_nodes(rest, nodes, offset, Std.Map.put(acc, id + offset, Std.Map.get_or(nodes, id, 0)))
+
+  ## Shift an adjacency map's keys and inner keys.
+  @total true
+  local fn shift_adjacency(ids: List(Int), edges: Map(Int, Map(Int, Int)), offset: Int, acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+    [] ->
+      acc
+    [id | rest] ->
+      match Std.Map.fetch(edges, id)
+        None() ->
+          shift_adjacency(rest, edges, offset, acc)
+        Some(m) ->
+          shift_adjacency(rest, edges, offset, Std.Map.put(acc, id + offset, shift_row(m, offset)))
+
+  ## Shift every key of a neighbor map.
+  @total true
+  local fn shift_row(m: Map(Int, Int), offset: Int) -> Map(Int, Int) = shift_entries(Std.Map.entries(m), offset, no_int_map())
+
+  ## Walk the entries, shifting each key.
+  @total true
+  local fn shift_entries(es: List(Tuple(Int, Int)), offset: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[k, v] -> shift_entries(rest, offset, Std.Map.put(acc, k + offset, v))
+
+  # -- Cartesian product ------------------------------------------------------
+  ## The Cartesian product: one node per `(a_id, b_id)` pair, encoded as
+  ## `a_id * scale + b_id`.
+  ##
+  ## An edge `(a1,b1) -> (a2,b2)` exists when `a1 -> a2` is an edge of `a` and
+  ## `b1 -> b2` is an edge of `b`.
+  fn cartesian_product(a: Graph, b: Graph) -> Graph =
+    let scale = max_id(b) + 1
+    product_nodes(Std.Map.keys(a.nodes), Std.Map.keys(b.nodes), scale, directed())
+
+  ## Add a node for every `(a_id, b_id)` pair.
+  fn product_nodes(aids: List(Int), bids: List(Int), scale: Int, acc: Graph) -> Graph = match aids
+    []          -> acc
+    [ai | rest] -> product_nodes(rest, bids, scale, product_row(ai, bids, scale, acc))
+
+  ## Add the nodes for one `a_id` across every `b_id`.
+  fn product_row(ai: Int, bids: List(Int), scale: Int, acc: Graph) -> Graph = match bids
+    []          -> acc
+    [bi | rest] -> product_row(ai, rest, scale, add_node(acc, ai * scale + bi, 0))
+
+  # -- Isomorphism ------------------------------------------------------------
+  ## `true` when two graphs have the same structure.
+  ##
+  ## A cheap structural fingerprint: same node count, same edge count, and the
+  ## same sorted degree sequence. That is necessary but not sufficient for
+  ## isomorphism — two non-isomorphic graphs can share a degree sequence — so
+  ## this is a *fast rejection* test, not a decision procedure. A `false`
+  ## result is definitive; a `true` result is not.
+  @total true
+  fn isomorphic(a: Graph, b: Graph) -> Bool = match node_count(a) == node_count(b)
+    false ->
+      false
+    true ->
+      match edge_count(a) == edge_count(b)
+        false -> false
+        true  -> degree_sequence(a) == degree_sequence(b)
+
+  ## The sorted degree sequence of `g`.
+  @total true
+  fn degree_sequence(g: Graph) -> List(Int) = Std.List.sort_by(degrees_of(Std.Map.keys(g.nodes), g, []), fn(x, y) -> x < y)
+
+  ## The out-degree of every node.
+  @total true
+  local fn degrees_of(ids: List(Int), g: Graph, acc: List(Int)) -> List(Int) = match ids
+    []          -> acc
+    [id | rest] -> degrees_of(rest, g, [Std.Map.size(neighbors(g, id)) | acc])

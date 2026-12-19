@@ -1,0 +1,145 @@
+mod Yog.GraphTest
+  ###
+  Tests for `Yog.Graph`.
+
+  Covers the structure operations: construction, queries, transpose, the
+  mutation pair (`remove_node` / `remove_edge`), the transformation pair
+  (`map_nodes` / `map_edges`), and the filter pair (`filter_nodes` /
+  `subgraph`).
+
+  The properties checked here mirror the Elixir suite's `transform_test.exs`
+  and `structural_test.exs`: transpose involutivity, map-nodes identity,
+  filter-nodes consistency, edge-count invariants.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+
+  ## A four-node directed path 0 -> 1 -> 2 -> 3 with unit weights.
+  fn path4() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+
+  # -- Construction and queries -----------------------------------------------
+  fn test_empty_graph() -> Unit =
+    let g = directed()
+    Std.Test.assert_eq(node_count(g), 0)
+    Std.Test.assert_eq(edge_count(g), 0)
+    Std.Test.assert_eq(node_ids(g), [])
+
+  fn test_add_node_and_edge() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(node_count(g), 4)
+    Std.Test.assert_eq(edge_count(g), 3)
+    Std.Test.assert(has_node(g, 2))
+    Std.Test.assert_eq(edge_weight(g, 1, 2), Some(1))
+
+  fn test_missing_edge_is_none() -> Unit = Std.Test.assert_eq(edge_weight(path4(), 0, 3), None())
+
+  fn test_neighbors_and_predecessors() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(Std.Map.get(neighbors(g, 1), 2), 1)
+    Std.Test.assert_eq(Std.Map.get(predecessors(g, 1), 0), 1)
+
+  fn test_absent_node_has_no_neighbors() -> Unit = Std.Test.assert_eq(Std.Map.size(neighbors(path4(), 99)), 0)
+
+  # -- Transpose --------------------------------------------------------------
+  fn test_transpose_reverses_edges() -> Unit =
+    let g = transpose(path4())
+    Std.Test.assert_eq(edge_weight(g, 1, 0), Some(1))
+    Std.Test.assert_eq(edge_weight(g, 0, 1), None())
+
+  ## Transpose twice is the identity — the involution law.
+  fn test_transpose_involution() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(edges(transpose(transpose(g))), edges(g))
+
+  ## On an undirected graph the two maps are already equal, so transpose is
+  ## the identity.
+  fn test_transpose_is_identity_on_undirected() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 5)
+    Std.Test.assert_eq(edges(transpose(g)), edges(g))
+
+  # -- Mutation ---------------------------------------------------------------
+  fn test_remove_edge() -> Unit =
+    let g = remove_edge(path4(), 1, 2)
+    Std.Test.assert_eq(edge_count(g), 2)
+    Std.Test.assert_eq(edge_weight(g, 1, 2), None())
+    Std.Test.assert_eq(node_count(g), 4)
+
+  fn test_remove_absent_edge_is_noop() -> Unit = Std.Test.assert_eq(edge_count(remove_edge(path4(), 0, 3)), 3)
+
+  fn test_remove_node_drops_incident_edges() -> Unit =
+    let g = remove_node(path4(), 1)
+    Std.Test.assert_eq(node_count(g), 3)
+    # 0 -> 1 and 1 -> 2 both go, since node 1 is gone.
+    Std.Test.assert_eq(edge_count(g), 1)
+    Std.Test.assert_eq(edge_weight(g, 0, 1), None())
+    Std.Test.assert_eq(edge_weight(g, 1, 2), None())
+    Std.Test.assert_eq(edge_weight(g, 2, 3), Some(1))
+
+  fn test_remove_node_undirected_drops_both_directions() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    let g2 = remove_node(g, 1)
+    Std.Test.assert_eq(node_count(g2), 2)
+    Std.Test.assert_eq(edge_count(g2), 0)
+
+  # -- Transformation ---------------------------------------------------------
+  ## Mapping the identity over node data changes nothing.
+  fn test_map_nodes_identity() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(node_ids(map_nodes(g, fn(x) -> x)), node_ids(g))
+
+  ## Mapping over node data preserves topology.
+  fn test_map_nodes_preserves_topology() -> Unit =
+    let g = path4()
+    let g2 = map_nodes(g, fn(x) -> x * 10)
+    Std.Test.assert_eq(node_count(g2), node_count(g))
+    Std.Test.assert_eq(edge_count(g2), edge_count(g))
+    Std.Test.assert_eq(Std.Map.get(g2.nodes, 2), 20)
+
+  ## Mapping over edge weights preserves topology and scales the weights.
+  fn test_map_edges_scales_weights() -> Unit =
+    let g = path4()
+    let g2 = map_edges(g, fn(w) -> w * 5)
+    Std.Test.assert_eq(edge_count(g2), edge_count(g))
+    Std.Test.assert_eq(edge_weight(g2, 1, 2), Some(5))
+
+  fn test_map_edges_identity() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(edges(map_edges(g, fn(w) -> w)), edges(g))
+
+  # -- Filtering --------------------------------------------------------------
+  fn test_filter_nodes_keeps_subset() -> Unit =
+    let g = filter_nodes(path4(), fn(id) -> id < 2)
+    Std.Test.assert_eq(node_count(g), 2)
+    # Only 0 -> 1 survives; 1 -> 2 points at a dropped node.
+    Std.Test.assert_eq(edge_count(g), 1)
+    Std.Test.assert_eq(edge_weight(g, 0, 1), Some(1))
+
+  ## Every surviving edge connects two surviving nodes.
+  fn test_filter_nodes_leaves_no_dangling_edges() -> Unit =
+    let g = filter_nodes(path4(), fn(id) -> id < 2)
+    let es = edges(g)
+    Std.Test.assert_eq(Std.List.length(es), 1)
+    Std.Test.assert_eq(Std.List.head(es, %[0, 0, 0]), %[0, 1, 1])
+
+  fn test_subgraph() -> Unit =
+    let g = subgraph(path4(), [0, 1])
+    Std.Test.assert_eq(node_count(g), 2)
+    Std.Test.assert_eq(edge_count(g), 1)
+
+  fn test_subgraph_of_empty_list() -> Unit =
+    let g = subgraph(path4(), [])
+    Std.Test.assert_eq(node_count(g), 0)
+    Std.Test.assert_eq(edge_count(g), 0)
+
+  # -- Edge enumeration -------------------------------------------------------
+  ## The edge list has one entry per stored edge.
+  fn test_edges_count_matches_edge_count() -> Unit =
+    let g = path4()
+    Std.Test.assert_eq(Std.List.length(edges(g)), edge_count(g))
+
+  ## An undirected edge appears in both directions.
+  fn test_undirected_edges_appear_twice() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 7)
+    Std.Test.assert_eq(Std.List.length(edges(g)), 2)
+    Std.Test.assert_eq(edge_count(g), 2)

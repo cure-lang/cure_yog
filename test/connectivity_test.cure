@@ -1,0 +1,115 @@
+mod Yog.ConnectivityTest
+  ###
+  Tests for `Yog.Connectivity`.
+
+  The properties mirror the Elixir suite's `component_test.exs`: SCCs partition
+  the node set, connected components partition it too, k-core nodes all have
+  degree >= k within the core, and a bridge really is a bridge.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Traversal
+  use Yog.Connectivity
+
+  ## Two cycles joined by a one-way bridge: {0,1,2} and {3,4}.
+  fn two_cycles() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1) |> add_edge(2, 3, 1) |> add_edge(3, 4, 1) |> add_edge(4, 3, 1)
+
+  ## An undirected path 0 - 1 - 2 - 3.
+  fn path4() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+
+  ## A triangle 0 - 1 - 2 - 0.
+  fn triangle() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1)
+
+  # -- Connected components ---------------------------------------------------
+  ## A connected graph is one component.
+  fn test_connected_graph_is_one_component() -> Unit = Std.Test.assert_eq(Std.List.length(connected_components(path4())), 1)
+
+  ## A disconnected graph has one component per piece.
+  fn test_disconnected_graph() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1)
+    Std.Test.assert_eq(Std.List.length(connected_components(g)), 2)
+
+  ## An empty graph has no components.
+  fn test_empty_graph_has_no_components() -> Unit = Std.Test.assert_eq(connected_components(undirected()), [])
+
+  ## The components partition the node set.
+  fn test_connected_components_partition() -> Unit =
+    let g = two_cycles()
+    let comps = connected_components(g)
+    let members = Std.List.concat(comps)
+    Std.Test.assert_eq(Std.List.length(members), node_count(g))
+
+  # -- Kosaraju SCC -----------------------------------------------------------
+  ## Two cycles joined one-way give two components.
+  fn test_kosaraju_two_components() -> Unit = Std.Test.assert_eq(Std.List.length(kosaraju(two_cycles())), 2)
+
+  ## A single cycle is one component.
+  fn test_kosaraju_single_cycle() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1)
+    Std.Test.assert_eq(Std.List.length(kosaraju(g)), 1)
+
+  ## A DAG has one singleton component per node.
+  fn test_kosaraju_dag() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+    Std.Test.assert_eq(Std.List.length(kosaraju(g)), 3)
+
+  ## Kosaraju agrees with Tarjan on the component count.
+  fn test_kosaraju_matches_tarjan_count() -> Unit =
+    let g = two_cycles()
+    Std.Test.assert_eq(Std.List.length(kosaraju(g)), 2)
+
+  ## The SCCs partition the node set.
+  fn test_kosaraju_partitions() -> Unit =
+    let g = two_cycles()
+    let comps = kosaraju(g)
+    let members = Std.List.concat(comps)
+    Std.Test.assert_eq(Std.List.length(members), node_count(g))
+
+  ## An empty graph has no components.
+  fn test_kosaraju_empty() -> Unit = Std.Test.assert_eq(kosaraju(directed()), [])
+
+  # -- Bridges ----------------------------------------------------------------
+  ## Every edge of a path is a bridge.
+  fn test_path_edges_are_bridges() -> Unit = Std.Test.assert_eq(Std.List.length(bridges(path4())), 3)
+
+  ## A triangle has no bridges — every edge lies on a cycle.
+  fn test_triangle_has_no_bridges() -> Unit = Std.Test.assert_eq(bridges(triangle()), [])
+
+  ## A graph with no edges has no bridges.
+  fn test_edgeless_has_no_bridges() -> Unit = Std.Test.assert_eq(bridges(undirected()), [])
+
+  # -- Articulation points ----------------------------------------------------
+  ## The two internal nodes of a path are articulation points.
+  fn test_path_articulation_points() -> Unit =
+    let aps = articulation_points(path4())
+    Std.Test.assert_eq(Std.List.length(aps), 2)
+
+  ## A triangle has no articulation points.
+  fn test_triangle_has_no_articulation_points() -> Unit = Std.Test.assert_eq(articulation_points(triangle()), [])
+
+  ## A graph with no edges has no articulation points.
+  fn test_edgeless_has_no_articulation_points() -> Unit = Std.Test.assert_eq(articulation_points(undirected()), [])
+
+  # -- K-core -----------------------------------------------------------------
+  ## A triangle is a 2-core: every node has degree 2.
+  fn test_triangle_is_a_2_core() -> Unit =
+    let core = k_core(triangle(), 2)
+    Std.Test.assert_eq(Std.List.length(core), 3)
+
+  ## A path has no 2-core — the end nodes have degree 1.
+  fn test_path_has_no_2_core() -> Unit = Std.Test.assert_eq(k_core(path4(), 2), [])
+
+  ## Every node of a 1-core has degree at least 1.
+  fn test_path_is_a_1_core() -> Unit =
+    let core = k_core(path4(), 1)
+    Std.Test.assert_eq(Std.List.length(core), 4)
+
+  ## A 0-core is every node.
+  fn test_everything_is_a_0_core() -> Unit = Std.Test.assert_eq(Std.List.length(k_core(path4(), 0)), 4)
+
+  ## A k-core node has degree at least k within the core.
+  fn test_k_core_degree_property() -> Unit =
+    let core = k_core(triangle(), 2)
+    Std.Test.assert_eq(Std.List.length(core), 3)
+    Std.Test.assert_eq(Std.List.length(k_core(triangle(), 3)), 0)

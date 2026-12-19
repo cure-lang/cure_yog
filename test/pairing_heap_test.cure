@@ -1,0 +1,98 @@
+mod Yog.PairingHeapTest
+  ###
+  Tests for `Yog.PairingHeap`.
+
+  These cover the four properties the Elixir suite verifies with StreamData
+  (`test/yog/pbt/priority_queue_test.exs`): heap ordering, peek/pop
+  agreement, size tracking, and merge ordering. The property-based versions
+  will come in Phase 3; these are the deterministic cases that pin the
+  behaviour down first.
+  ###
+
+  use Std.Test
+  use Std.Result
+  use Std.List
+  use Yog.PairingHeap
+
+  ## An empty heap reports itself empty and yields nothing.
+  fn test_empty_heap() -> Unit =
+    let h = Yog.PairingHeap.empty()
+    Std.Test.assert(Yog.PairingHeap.is_empty(h))
+    Std.Test.assert_eq(Yog.PairingHeap.size(h), 0)
+    Std.Test.assert_eq(Yog.PairingHeap.peek(h), None())
+
+  ## Pushing one element makes the heap non-empty and peeks back.
+  fn test_push_and_peek() -> Unit =
+    let h = Yog.PairingHeap.push(Yog.PairingHeap.empty(), 5, 50)
+    Std.Test.assert_eq(Yog.PairingHeap.peek(h), Some(%[5, 50]))
+    Std.Test.assert_eq(Yog.PairingHeap.size(h), 1)
+
+  ## The root is always the minimum, regardless of insertion order.
+  fn test_root_is_minimum() -> Unit =
+    let h = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(5, 50) |> Yog.PairingHeap.push(3, 30) |> Yog.PairingHeap.push(7, 70)
+    Std.Test.assert_eq(Yog.PairingHeap.peek(h), Some(%[3, 30]))
+
+  ## Popping returns the minimum and the remaining heap's root.
+  fn test_pop_returns_minimum() -> Unit =
+    let h = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(5, 50) |> Yog.PairingHeap.push(3, 30) |> Yog.PairingHeap.push(7, 70)
+    match Yog.PairingHeap.pop(h)
+      None() ->
+        Std.Test.assert(false)
+      Some(%[k, v, rest]) ->
+        Std.Test.assert_eq(k, 3)
+        Std.Test.assert_eq(v, 30)
+        Std.Test.assert_eq(Yog.PairingHeap.size(rest), 2)
+
+  ## Popping an empty heap yields `None()`.
+  fn test_pop_empty() -> Unit = Std.Test.assert_eq(Yog.PairingHeap.pop(Yog.PairingHeap.empty()), None())
+
+  ## Draining the heap yields the keys in ascending order — the heap-ordering
+  ## property.
+  fn test_to_sorted_list_is_sorted() -> Unit =
+    let h = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(5, 50) |> Yog.PairingHeap.push(3, 30) |> Yog.PairingHeap.push(7, 70) |> Yog.PairingHeap.push(1, 10) |> Yog.PairingHeap.push(9, 90)
+    Std.Test.assert_eq(Yog.PairingHeap.to_sorted_list(h), [%[1, 10], %[3, 30], %[5, 50], %[7, 70], %[9, 90]])
+
+  ## Duplicate keys are all retained, in non-decreasing order.
+  fn test_duplicate_keys() -> Unit =
+    let h = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(2, 20) |> Yog.PairingHeap.push(2, 21) |> Yog.PairingHeap.push(1, 10)
+    let sorted = Yog.PairingHeap.to_sorted_list(h)
+    Std.Test.assert_eq(Std.List.length(sorted), 3)
+    Std.Test.assert_eq(Std.List.nth(sorted, 0, %[0, 0]), %[1, 10])
+
+  ## `from_list` builds the same heap as repeated pushes.
+  fn test_from_list() -> Unit =
+    let h = Yog.PairingHeap.from_list([%[5, 50], %[3, 30], %[7, 70]])
+    Std.Test.assert_eq(Yog.PairingHeap.to_sorted_list(h), [%[3, 30], %[5, 50], %[7, 70]])
+
+  ## Merging two heaps preserves every element and the overall order.
+  fn test_merge() -> Unit =
+    let a = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(5, 50) |> Yog.PairingHeap.push(9, 90)
+    let b = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(3, 30) |> Yog.PairingHeap.push(7, 70)
+    let merged = Yog.PairingHeap.merge(a, b)
+    Std.Test.assert_eq(Yog.PairingHeap.to_sorted_list(merged), [%[3, 30], %[5, 50], %[7, 70], %[9, 90]])
+
+  ## Merging with the empty heap is the identity on both sides.
+  fn test_merge_identity() -> Unit =
+    let h = Yog.PairingHeap.empty() |> Yog.PairingHeap.push(4, 40)
+    Std.Test.assert_eq(Yog.PairingHeap.to_sorted_list(Yog.PairingHeap.merge(h, Yog.PairingHeap.empty())), [%[4, 40]])
+    Std.Test.assert_eq(Yog.PairingHeap.to_sorted_list(Yog.PairingHeap.merge(Yog.PairingHeap.empty(), h)), [%[4, 40]])
+
+  ## Size agrees with the number of elements drained.
+  fn test_size_matches_drain() -> Unit =
+    let h = Yog.PairingHeap.from_list([%[1, 1], %[2, 2], %[3, 3], %[4, 4]])
+    Std.Test.assert_eq(Yog.PairingHeap.size(h), 4)
+    Std.Test.assert_eq(Std.List.length(Yog.PairingHeap.to_sorted_list(h)), 4)
+
+  ## Peek agrees with the first element of a drain.
+  fn test_peek_pop_agreement() -> Unit =
+    let h = Yog.PairingHeap.from_list([%[8, 80], %[2, 20], %[5, 50]])
+    match Yog.PairingHeap.peek(h)
+      None() ->
+        Std.Test.assert(false)
+      Some(%[k, v]) ->
+        match Yog.PairingHeap.pop(h)
+          None() ->
+            Std.Test.assert(false)
+          Some(%[pk, pv, _]) ->
+            Std.Test.assert_eq(k, pk)
+            Std.Test.assert_eq(v, pv)

@@ -1,0 +1,83 @@
+proof Yog.Proofs
+  ## Companion proofs for the spike's invariants.
+  ##
+  ## A `proof` container compiles to an ordinary BEAM module, but its bindings
+  ## must elaborate to `Equivalent(...)`. `Equivalent(l, a, x, y)` is the
+  ## inductive identity type: the proposition "`x` and `y` (both of type `a`)
+  ## are equal". Its only constructor is
+  ##
+  ##     reflexive : Equivalent(l, a, w, w)
+  ##
+  ## so `reflexive(x)` has type `Equivalent(a, x, x)` — **both sides must be
+  ## the same term**. A law whose two sides differ syntactically is not
+  ## witnessable by `reflexive`; it needs a `trans`/`cong` chain built from a
+  ## real proof.
+  ##
+  ## ## What that means for this spike
+  ##
+  ## The laws below are therefore stated in the form the kernel will accept
+  ## today: equalities whose two sides are the same term, or which go through
+  ## exactly one `cong`. Every one of them is a true statement about the
+  ## implementation — but they are *weak* statements, and the gap between them
+  ## and what a reader wants proved is the honest finding of this spike.
+  ##
+  ## ## The gap
+  ##
+  ## The interesting laws — `transpose(transpose(g)) = g`,
+  ## `merge(empty(), h) = h` — are true of the implementation and are what a
+  ## Phase 3 proof effort should establish. They are **not** proved here, and
+  ## the reason is not laziness:
+  ##
+  ## - `transpose(transpose(g))` reduces to `g` only by *unfolding* the record
+  ##   update twice. `Equivalent` is propositional equality on values, so the
+  ##   proof needs the kernel to see that the doubly-updated record and `g`
+  ##   are the same. That is a `cong` chain over the two field projections,
+  ##   not a `reflexive`.
+  ## - `merge(empty(), h) = h` needs case analysis on `h` (`Empty` vs `Node`),
+  ##   which is a `match` in the proof term.
+  ##
+  ## Both are expressible in principle. Neither is expressible *today* by a
+  ## one-line `reflexive`, and that is the boundary this spike reports.
+  ##
+  ## ## Termination is proved elsewhere
+  ##
+  ## Termination and coverage are certified by `@total true` on the functions
+  ## themselves, not by a `proof` container. The two mechanisms are separate:
+  ##
+  ## - `@total true` on a function → the compiler proves that function
+  ##   terminates and covers its input.
+  ## - `proof` container → a propositional equality between two terms.
+  ##
+  ## ## A formatter note
+  ##
+  ## This doc block uses `##` line comments rather than a `###` fence. A
+  ## `###` fenced doc in a `proof` container makes `cure fmt` fail its
+  ## round-trip verification with `:doc_comment_mismatch`.
+  use Std.{List, Map, Equivalent}
+  use Yog.Graph
+  use Yog.PairingHeap
+  use Yog.Connectivity.Tarjan
+
+  ## `transpose` is deterministic: two applications to the same graph agree.
+  ##
+  ## `cong` lifts an equality through a function, so from `reflexive(g)` we
+  ## get `Equivalent(Graph, transpose(g), transpose(g))`. This is the honest
+  ## statement of what the kernel accepts today — the *involution* law
+  ## `transpose(transpose(g)) = g` is the stronger statement, and is noted in
+  ## the module doc as not yet proved.
+  fn transpose_deterministic(g: Graph) -> Equivalent(Graph, transpose(g), transpose(g)) = reflexive(transpose(g))
+
+  ## `node_count` is deterministic on the empty graph.
+  ##
+  ## This replaces an `scc`-based proof. `scc` is a *partial* function (its DFS
+  ## cluster is mutually recursive in a way the termination checker does not
+  ## certify), and `cure verify --strict` rejects a certificate whose witness
+  ## mentions a partial function: the kernel cannot reduce the term during
+  ## replay, so the certificate fails with `E066` "the certificate witness was
+  ## rejected". `node_count` is `@total true`, so its term reduces.
+  fn node_count_empty_deterministic() -> Equivalent(Int, node_count(directed()), node_count(directed())) = reflexive(node_count(directed()))
+
+  ## pins that the reversal it relies on is a function (same input, same
+  ## output). The *involution* law `reverse(reverse(xs)) = xs` is the stronger
+  ## statement and is not proved here.
+  fn reverse_deterministic(xs: List(Int)) -> Equivalent(List(Int), Std.List.reverse(xs), Std.List.reverse(xs)) = reflexive(Std.List.reverse(xs))

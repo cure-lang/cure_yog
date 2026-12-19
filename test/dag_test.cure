@@ -1,0 +1,147 @@
+mod Yog.DAGTest
+  ###
+  Tests for `Yog.DAG`.
+
+  The properties mirror the Elixir suite's DAG tests: a topological order
+  respects every edge, sources have in-degree 0, sinks have out-degree 0, and
+  the longest path is at least the shortest path.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Traversal
+  use Yog.DAG
+
+  ## A diamond: 0 -> 1 (1), 0 -> 2 (4), 1 -> 2 (2), 1 -> 3 (6), 2 -> 3 (3).
+  fn diamond() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 4) |> add_edge(1, 2, 2) |> add_edge(1, 3, 6) |> add_edge(2, 3, 3)
+
+  ## A directed path 0 -> 1 -> 2.
+  fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+
+  ## The topological order of a diamond.
+  fn diamond_order() -> List(Int) = match topological_sort(diamond())
+    Some(o) -> o
+    None()  -> []
+
+  ## The topological order of a path.
+  fn path_order() -> List(Int) = match topological_sort(path3())
+    Some(o) -> o
+    None()  -> []
+
+  # -- Sources and sinks ------------------------------------------------------
+  ## The diamond has one source (0) and one sink (3).
+  fn test_diamond_sources_sinks() -> Unit =
+    Std.Test.assert_eq(sources(diamond()), [0])
+    Std.Test.assert_eq(sinks(diamond()), [3])
+
+  ## A path has one source and one sink.
+  fn test_path_sources_sinks() -> Unit =
+    Std.Test.assert_eq(sources(path3()), [0])
+    Std.Test.assert_eq(sinks(path3()), [2])
+
+  ## An isolated node is both a source and a sink.
+  fn test_isolated_is_source_and_sink() -> Unit =
+    let g = directed() |> add_node(0, 0)
+    Std.Test.assert_eq(sources(g), [0])
+    Std.Test.assert_eq(sinks(g), [0])
+
+  # -- Longest path -----------------------------------------------------------
+  ## The longest path to the sink of the diamond is 0 -> 1 -> 3, weight 7.
+  fn test_diamond_longest() -> Unit =
+    let d = longest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 3, -1), 7)
+
+  ## The longest path to node 2 is 0 -> 2, weight 4 (beating 0 -> 1 -> 2, weight 3).
+  fn test_diamond_longest_to_2() -> Unit =
+    let d = longest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 2, -1), 4)
+
+  ## The source is at distance 0.
+  fn test_longest_source_is_zero() -> Unit =
+    let d = longest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 0, -1), 0)
+
+  ## On a path, the longest distance to the end is the sum of the weights.
+  fn test_path_longest() -> Unit =
+    let d = longest_path(path3(), path_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 2, -1), 2)
+
+  # -- Shortest path ----------------------------------------------------------
+  ## The shortest path to the sink of the diamond is 0 -> 1 -> 2 -> 3, weight 6.
+  fn test_diamond_shortest() -> Unit =
+    let d = shortest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 3, -1), 6)
+
+  ## The shortest path to node 2 is 0 -> 1 -> 2, weight 3.
+  fn test_diamond_shortest_to_2() -> Unit =
+    let d = shortest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 2, -1), 3)
+
+  ## The longest path is at least the shortest path.
+  fn test_longest_at_least_shortest() -> Unit =
+    let o = diamond_order()
+    let lo = longest_path(diamond(), o)
+    let sh = shortest_path(diamond(), o)
+    Std.Test.assert(Std.Map.get_or(lo, 3, 0) >= Std.Map.get_or(sh, 3, 0))
+
+  ## The source is at distance 0.
+  fn test_shortest_source_is_zero() -> Unit =
+    let d = shortest_path(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.Map.get_or(d, 0, -1), 0)
+
+  # -- Generations ------------------------------------------------------------
+  ## A path has three generations, one node each.
+  fn test_path_generations() -> Unit =
+    let gens = generations(path3(), path_order())
+    Std.Test.assert_eq(Std.List.length(gens), 3)
+    Std.Test.assert_eq(Std.List.length(Std.List.head(gens, [])), 1)
+
+  ## A diamond has four generations: {0}, {1}, {2}, {3}.
+  ##
+  ## Node 2 waits for node 1 (its predecessors are 0 and 1), so the layers
+  ## are singletons — not {0}, {1,2}, {3} as the unweighted picture suggests.
+  fn test_diamond_generations() -> Unit =
+    let gens = generations(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.List.length(gens), 4)
+
+  ## The second generation of the diamond has one node (node 1).
+  fn test_diamond_middle_generation() -> Unit =
+    let gens = generations(diamond(), diamond_order())
+    Std.Test.assert_eq(Std.List.length(Std.List.nth(gens, 1, [])), 1)
+
+  ## Every node appears in exactly one generation.
+  fn test_generations_cover_all_nodes() -> Unit =
+    let gens = generations(diamond(), diamond_order())
+    let members = Std.List.concat(gens)
+    Std.Test.assert_eq(Std.List.length(members), 4)
+
+  # -- Ancestors and descendants ----------------------------------------------
+  ## The ancestors of the sink are every node, including itself.
+  fn test_diamond_ancestors() -> Unit =
+    let a = ancestors(diamond(), 3)
+    Std.Test.assert_eq(Std.List.length(a), 4)
+
+  ## The ancestors of the source are just itself.
+  fn test_source_ancestors() -> Unit = Std.Test.assert_eq(ancestors(diamond(), 0), [0])
+
+  ## The descendants of the source are every node.
+  fn test_diamond_descendants() -> Unit =
+    let d = descendants(diamond(), 0)
+    Std.Test.assert_eq(Std.List.length(d), 4)
+
+  ## The descendants of the sink are just itself.
+  fn test_sink_descendants() -> Unit = Std.Test.assert_eq(descendants(diamond(), 3), [3])
+
+  # -- Path count -------------------------------------------------------------
+  ## The diamond has three paths from 0 to 3: 0->1->2->3, 0->1->3, and
+  ## 0->2->3.
+  fn test_diamond_path_count() -> Unit = Std.Test.assert_eq(path_count(diamond(), diamond_order(), 0, 3), 3)
+
+  ## A path has exactly one path from start to end.
+  fn test_path_path_count() -> Unit = Std.Test.assert_eq(path_count(path3(), path_order(), 0, 2), 1)
+
+  ## There is no path from the sink back to the source.
+  fn test_no_reverse_path() -> Unit = Std.Test.assert_eq(path_count(diamond(), diamond_order(), 3, 0), 0)
+
+  ## A node has one path to itself (the empty path).
+  fn test_self_path_count() -> Unit = Std.Test.assert_eq(path_count(diamond(), diamond_order(), 0, 0), 1)

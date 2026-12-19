@@ -1,0 +1,180 @@
+mod Yog.OperationTest
+  ###
+  Tests for `Yog.Operation`.
+
+  The properties mirror the Elixir suite's `operation_test.exs`: union contains
+  all nodes and edges from both graphs, intersection of a graph with itself is
+  the graph, difference of a graph with itself is empty, isomorphism is
+  reflexive, and the Cartesian product's node count is the product of operand
+  node counts.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Operation
+
+  ## A directed path 0 -> 1 -> 2.
+  fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+
+  ## A directed path 1 -> 2 -> 3.
+  fn path3b() -> Graph = directed() |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+
+  # -- Union ------------------------------------------------------------------
+  ## Union contains every node from both graphs.
+  fn test_union_nodes() -> Unit =
+    let g = union(path3(), path3b())
+    Std.Test.assert_eq(node_count(g), 4)
+    Std.Test.assert(has_node(g, 0))
+    Std.Test.assert(has_node(g, 3))
+
+  ## Union contains every edge from both graphs.
+  fn test_union_edges() -> Unit =
+    let g = union(path3(), path3b())
+    Std.Test.assert_eq(edge_weight(g, 0, 1), Some(1))
+    Std.Test.assert_eq(edge_weight(g, 2, 3), Some(1))
+
+  ## Union with itself is the graph.
+  fn test_union_idempotent() -> Unit =
+    let g = path3()
+    let u = union(g, g)
+    Std.Test.assert_eq(node_count(u), node_count(g))
+    Std.Test.assert_eq(edge_count(u), edge_count(g))
+
+  ## Union with an empty graph is the graph.
+  fn test_union_empty() -> Unit =
+    let g = path3()
+    Std.Test.assert_eq(node_count(union(g, directed())), node_count(g))
+
+  # -- Intersection -----------------------------------------------------------
+  ## Intersection keeps only the shared nodes.
+  fn test_intersection_nodes() -> Unit =
+    let g = intersection(path3(), path3b())
+    Std.Test.assert_eq(node_count(g), 2)
+    Std.Test.assert(has_node(g, 1))
+    Std.Test.assert(has_node(g, 2))
+    Std.Test.assert_eq(has_node(g, 0), false)
+
+  ## Intersection keeps only the shared edge.
+  fn test_intersection_edges() -> Unit =
+    let g = intersection(path3(), path3b())
+    Std.Test.assert_eq(edge_weight(g, 1, 2), Some(1))
+    Std.Test.assert_eq(edge_weight(g, 0, 1), None())
+
+  ## Intersection of a graph with itself is the graph.
+  fn test_intersection_idempotent() -> Unit =
+    let g = path3()
+    let i = intersection(g, g)
+    Std.Test.assert_eq(node_count(i), node_count(g))
+    Std.Test.assert_eq(edge_count(i), edge_count(g))
+
+  # -- Difference -------------------------------------------------------------
+  ## Difference removes the shared nodes.
+  fn test_difference_nodes() -> Unit =
+    let g = difference(path3(), path3b())
+    Std.Test.assert_eq(node_count(g), 1)
+    Std.Test.assert(has_node(g, 0))
+
+  ## Difference of a graph with itself is empty.
+  fn test_difference_self_is_empty() -> Unit =
+    let g = path3()
+    let d = difference(g, g)
+    Std.Test.assert_eq(node_count(d), 0)
+    Std.Test.assert_eq(edge_count(d), 0)
+
+  ## Difference with an empty graph is the graph.
+  fn test_difference_empty() -> Unit =
+    let g = path3()
+    Std.Test.assert_eq(node_count(difference(g, directed())), node_count(g))
+
+  # -- Symmetric difference ---------------------------------------------------
+  ## Symmetric difference of a graph with itself is empty.
+  fn test_symmetric_difference_self() -> Unit =
+    let g = path3()
+    let s = symmetric_difference(g, g)
+    Std.Test.assert_eq(node_count(s), 0)
+
+  ## Symmetric difference is commutative in size.
+  fn test_symmetric_difference_commutative() -> Unit =
+    let a = path3()
+    let b = path3b()
+    Std.Test.assert_eq(node_count(symmetric_difference(a, b)), node_count(symmetric_difference(b, a)))
+
+  ## Symmetric difference keeps nodes in exactly one graph.
+  fn test_symmetric_difference_nodes() -> Unit =
+    let g = symmetric_difference(path3(), path3b())
+    Std.Test.assert(has_node(g, 0))
+    Std.Test.assert(has_node(g, 3))
+    Std.Test.assert_eq(has_node(g, 1), false)
+
+  # -- Complement -------------------------------------------------------------
+  ## The complement of a 3-node path has the missing edges.
+  fn test_complement() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1)
+    let c = complement(g)
+    Std.Test.assert_eq(edge_weight(c, 0, 1), None())
+    Std.Test.assert_eq(edge_weight(c, 0, 2), Some(1))
+
+  ## The complement has no self-loops.
+  fn test_complement_no_self_loops() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1)
+    let c = complement(g)
+    Std.Test.assert_eq(edge_weight(c, 0, 0), None())
+
+  ## The complement keeps every node.
+  fn test_complement_keeps_nodes() -> Unit = Std.Test.assert_eq(node_count(complement(path3())), 3)
+
+  # -- Disjoint union ---------------------------------------------------------
+  ## Disjoint union re-indexes so the node counts add up.
+  fn test_disjoint_union_node_count() -> Unit =
+    let g = disjoint_union(path3(), path3())
+    Std.Test.assert_eq(node_count(g), 6)
+
+  ## Disjoint union keeps both edge sets.
+  fn test_disjoint_union_edge_count() -> Unit =
+    let g = disjoint_union(path3(), path3())
+    Std.Test.assert_eq(edge_count(g), 4)
+
+  ## Disjoint union of a graph with an empty graph is the graph.
+  fn test_disjoint_union_empty() -> Unit =
+    let g = path3()
+    Std.Test.assert_eq(node_count(disjoint_union(g, directed())), node_count(g))
+
+  # -- Cartesian product ------------------------------------------------------
+  ## The product's node count is the product of the operand node counts.
+  fn test_product_node_count() -> Unit =
+    let p = cartesian_product(path3(), path3())
+    Std.Test.assert_eq(node_count(p), 9)
+
+  ## The product of a graph with a single-node graph has the same node count.
+  fn test_product_with_single_node() -> Unit =
+    let one = directed() |> add_node(0, 0)
+    Std.Test.assert_eq(node_count(cartesian_product(path3(), one)), 3)
+
+  ## The product of two graphs with no edges has no edges.
+  fn test_product_no_edges() -> Unit =
+    let a = directed() |> add_node(0, 0) |> add_node(1, 1)
+    let p = cartesian_product(a, a)
+    Std.Test.assert_eq(node_count(p), 4)
+    Std.Test.assert_eq(edge_count(p), 0)
+
+  # -- Isomorphism ------------------------------------------------------------
+  ## A graph is isomorphic to itself.
+  fn test_isomorphic_reflexive() -> Unit =
+    let g = path3()
+    Std.Test.assert(isomorphic(g, g))
+
+  ## Graphs with different node counts are not isomorphic.
+  fn test_not_isomorphic_different_sizes() -> Unit =
+    Std.Test.assert_eq(isomorphic(path3(), path3b()), true)
+    Std.Test.assert_eq(isomorphic(path3(), directed()), false)
+
+  ## Two graphs with the same shape but different ids are isomorphic.
+  fn test_isomorphic_same_shape() -> Unit =
+    let a = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    let b = directed() |> add_node(5, 5) |> add_node(9, 9) |> add_edge(5, 9, 1)
+    Std.Test.assert(isomorphic(a, b))
+
+  ## The degree sequence is sorted ascending.
+  fn test_degree_sequence_sorted() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(1, 2, 1)
+    Std.Test.assert_eq(degree_sequence(g), [0, 1, 2])

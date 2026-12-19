@@ -1,0 +1,232 @@
+mod Yog.Generator
+  ###
+  Classic graph generators.
+
+  Each generator builds a well-known graph shape from a size parameter:
+
+  - **complete** — `K_n`, every pair adjacent.
+  - **cycle** — `C_n`, a ring.
+  - **path** — `P_n`, a chain.
+  - **star** — `S_n`, one hub with `n-1` leaves.
+  - **wheel** — `W_n`, a hub plus a ring.
+  - **complete_bipartite** — `K_{m,n}`.
+  - **binary_tree** — a full binary tree of depth `d`.
+  - **petersen** — the Petersen graph (10 nodes, 15 edges, 3-regular).
+  - **empty** — `n` isolated nodes.
+  - **grid_2d** — an `r x c` lattice.
+
+  ## Node ids
+
+  Every generator numbers its nodes from 0. The shape is what matters; the
+  numbering follows the natural construction order for each shape (for
+  `complete_bipartite` the first `m` nodes are one side, the next `n` the
+  other; for `petersen` the outer 5-cycle is 0..4 and the inner star 5..9).
+
+  ## Totality
+
+  Every generator is a structural recursion over a counter or a node list, so
+  they all certify.
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+
+  # -- Complete ---------------------------------------------------------------
+  ## The complete graph `K_n`: every pair of distinct nodes is adjacent.
+  ##
+  ## Runtime-only: it calls the partial `add_complete_edges` / `add_nodes`.
+  fn complete(n: Int) -> Graph = add_complete_edges(0, n, add_nodes(0, n, undirected()))
+
+  ## Add nodes `0..n-1`.
+  fn add_nodes(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+    true  -> g
+    false -> add_nodes(i + 1, n, add_node(g, i, i))
+
+  ## Add every edge `i < j` for `i` in `0..n-1`.
+  fn add_complete_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+    true  -> g
+    false -> add_complete_edges(i + 1, n, add_row_edges(i, i + 1, n, g))
+
+  ## Add edges from `i` to every `j` in `j..n-1`.
+  fn add_row_edges(i: Int, j: Int, n: Int, g: Graph) -> Graph = match j >= n
+    true  -> g
+    false -> add_row_edges(i, j + 1, n, add_edge(g, i, j, 1))
+
+  # -- Cycle ------------------------------------------------------------------
+  ## The cycle graph `C_n`: `n` nodes in a ring.
+  ##
+  ## Runtime-only: it calls the partial `add_chain_edges` / `add_nodes`.
+  fn cycle(n: Int) -> Graph = match n < 3
+    true  -> add_nodes(0, n, undirected())
+    false -> add_edge(add_chain_edges(0, n, add_nodes(0, n, undirected())), n - 1, 0, 1)
+
+  ## Add the chain edges `i -> i+1` for `i` in `0..n-2`.
+  ##
+  ## Runtime-only: the recursion is on `i + 1`, a computed value, not a
+  ## structural subterm — the termination checker cannot see the descent.
+  fn add_chain_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
+    true  -> g
+    false -> add_chain_edges(i + 1, n, add_edge(g, i, i + 1, 1))
+
+  # -- Path -------------------------------------------------------------------
+  ## The path graph `P_n`: `n` nodes in a chain.
+  fn path(n: Int) -> Graph = add_chain_edges(0, n, add_nodes(0, n, undirected()))
+
+  # -- Star -------------------------------------------------------------------
+  ## The star graph `S_n`: node 0 is the hub, `1..n-1` are leaves.
+  fn star(n: Int) -> Graph = add_star_edges(1, n, add_nodes(0, n, undirected()))
+
+  ## Add edges from the hub 0 to each leaf `i` in `1..n-1`.
+  fn add_star_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+    true  -> g
+    false -> add_star_edges(i + 1, n, add_edge(g, 0, i, 1))
+
+  # -- Wheel ------------------------------------------------------------------
+  ## The wheel graph `W_n`: a hub at node 0 plus the ring `1..n-1`.
+  fn wheel(n: Int) -> Graph = match n < 4
+    true  -> add_nodes(0, n, undirected())
+    false -> add_hub_edges(1, n, add_ring_edges(1, n, add_nodes(0, n, undirected())))
+
+  ## Add the ring edges `i -> i+1` for `i` in `1..n-2`, plus `n-1 -> 1`.
+  fn add_ring_edges(i: Int, n: Int, g: Graph) -> Graph = match i + 1 >= n
+    true  -> add_edge(g, n - 1, 1, 1)
+    false -> add_ring_edges(i + 1, n, add_edge(g, i, i + 1, 1))
+
+  ## Add the hub edges from 0 to every ring node.
+  fn add_hub_edges(i: Int, n: Int, g: Graph) -> Graph = match i >= n
+    true  -> g
+    false -> add_hub_edges(i + 1, n, add_edge(g, 0, i, 1))
+
+  # -- Complete bipartite -----------------------------------------------------
+  ## The complete bipartite graph `K_{m,n}`: `m + n` nodes, every cross edge.
+  ##
+  ## Nodes `0..m-1` are one side, `m..m+n-1` the other.
+  ##
+  ## Runtime-only: it calls the partial `add_bipartite_edges`.
+  fn complete_bipartite(m: Int, n: Int) -> Graph = add_bipartite_edges(0, m, m, n, add_nodes(0, m + n, undirected()))
+
+  ## For each `i` in `0..m-1`, add an edge to every `j` in `m..m+n-1`.
+  ##
+  ## Runtime-only: with five parameters the termination checker cannot see that
+  ## `i` is the argument that descends.
+  fn add_bipartite_edges(i: Int, m: Int, offset: Int, n: Int, g: Graph) -> Graph = match i >= m
+    true  -> g
+    false -> add_bipartite_edges(i + 1, m, offset, n, add_bipartite_row(i, offset, offset + n, g))
+
+  ## Add edges from `i` to every node in `j..limit-1`.
+  ##
+  ## Runtime-only, for the same reason as `add_bipartite_edges`.
+  fn add_bipartite_row(i: Int, j: Int, limit: Int, g: Graph) -> Graph = match j >= limit
+    true  -> g
+    false -> add_bipartite_row(i, j + 1, limit, add_edge(g, i, j, 1))
+
+  # -- Binary tree ------------------------------------------------------------
+  ## A full binary tree of depth `d`: `2^(d+1) - 1` nodes.
+  ##
+  ## The root is 0; node `i`'s children are `2i+1` and `2i+2`.
+  ##
+  ## Runtime-only: it calls the partial `add_tree_edges`.
+  fn binary_tree(d: Int) -> Graph = add_tree_edges(0, tree_size(d), add_nodes(0, tree_size(d), undirected()))
+
+  ## The number of nodes in a full binary tree of depth `d`.
+  ##
+  ## Runtime-only: it calls the partial `pow2`.
+  fn tree_size(d: Int) -> Int = match d < 0
+    true  -> 0
+    false -> pow2(d + 1) - 1
+
+  ## `2^n`, by halving.
+  ##
+  ## Runtime-only: the recursion is on `n - 1`, a computed value.
+  fn pow2(n: Int) -> Int = match n <= 0
+    true  -> 1
+    false -> 2 * pow2(n - 1)
+
+  ## Add the parent-child edges for every node `i` in `0..size-1`.
+  fn add_tree_edges(i: Int, size: Int, g: Graph) -> Graph = match i >= size
+    true  -> g
+    false -> add_tree_edges(i + 1, size, add_child_edges(i, size, g))
+
+  ## Add the edges from `i` to its children, when they exist.
+  @total true
+  fn add_child_edges(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 1 >= size
+    true  -> g
+    false -> add_right_child(i, size, add_edge(g, i, 2 * i + 1, 1))
+
+  ## Add the edge to `i`'s right child, when it exists.
+  @total true
+  fn add_right_child(i: Int, size: Int, g: Graph) -> Graph = match 2 * i + 2 >= size
+    true  -> g
+    false -> add_edge(g, i, 2 * i + 2, 1)
+
+  # -- Petersen ---------------------------------------------------------------
+  ## The Petersen graph: 10 nodes, 15 edges, 3-regular.
+  ##
+  ## Nodes 0..4 form the outer 5-cycle, 5..9 the inner star.
+  fn petersen() -> Graph =
+    let g = add_nodes(0, 10, undirected())
+    let g = add_outer_cycle(g)
+    let g = add_inner_star(g)
+    add_spokes(g)
+
+  ## The outer 5-cycle `0-1-2-3-4-0`.
+  @total true
+  fn add_outer_cycle(g: Graph) -> Graph =
+    let g = add_edge(g, 0, 1, 1)
+    let g = add_edge(g, 1, 2, 1)
+    let g = add_edge(g, 2, 3, 1)
+    let g = add_edge(g, 3, 4, 1)
+    add_edge(g, 4, 0, 1)
+
+  ## The inner star `5-7-9-6-8-5`.
+  @total true
+  fn add_inner_star(g: Graph) -> Graph =
+    let g = add_edge(g, 5, 7, 1)
+    let g = add_edge(g, 7, 9, 1)
+    let g = add_edge(g, 9, 6, 1)
+    let g = add_edge(g, 6, 8, 1)
+    add_edge(g, 8, 5, 1)
+
+  ## The five spokes `i - (i+5)`.
+  @total true
+  fn add_spokes(g: Graph) -> Graph =
+    let g = add_edge(g, 0, 5, 1)
+    let g = add_edge(g, 1, 6, 1)
+    let g = add_edge(g, 2, 7, 1)
+    let g = add_edge(g, 3, 8, 1)
+    add_edge(g, 4, 9, 1)
+
+  # -- Empty ------------------------------------------------------------------
+  ## `n` isolated nodes.
+  fn empty(n: Int) -> Graph = add_nodes(0, n, undirected())
+
+  # -- Grid -------------------------------------------------------------------
+  ## An `r x c` lattice: node `i * c + j` is at row `i`, column `j`.
+  fn grid_2d(r: Int, c: Int) -> Graph = add_grid_edges(0, r, c, add_nodes(0, r * c, undirected()))
+
+  ## Add the edges for every row `i` in `0..r-1`.
+  fn add_grid_edges(i: Int, r: Int, c: Int, g: Graph) -> Graph = match i >= r
+    true  -> g
+    false -> add_grid_edges(i + 1, r, c, add_grid_row(i, 0, r, c, g))
+
+  ## Add the edges for every column `j` in `0..c-1`.
+  fn add_grid_row(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match j >= c
+    true  -> g
+    false -> add_grid_row(i, j + 1, r, c, add_grid_cell(i, j, r, c, g))
+
+  ## Add the two edges leaving cell `(i, j)`: right and down.
+  fn add_grid_cell(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph =
+    let g = add_grid_right(i, j, c, g)
+    add_grid_down(i, j, r, c, g)
+
+  ## Add the edge to the right neighbour, when there is one.
+  @total true
+  fn add_grid_right(i: Int, j: Int, c: Int, g: Graph) -> Graph = match j + 1 >= c
+    true  -> g
+    false -> add_edge(g, i * c + j, i * c + j + 1, 1)
+
+  ## Add the edge to the neighbour below, when there is one.
+  @total true
+  fn add_grid_down(i: Int, j: Int, r: Int, c: Int, g: Graph) -> Graph = match i + 1 >= r
+    true  -> g
+    false -> add_edge(g, i * c + j, (i + 1) * c + j, 1)

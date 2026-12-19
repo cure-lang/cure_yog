@@ -1,0 +1,186 @@
+mod Yog.Connectivity.Tarjan
+  ###
+  Strongly connected components (Tarjan's algorithm).
+
+  The third leg of the spike. Tarjan's SCC is a good closing test for three
+  reasons:
+
+  1. It is the algorithm the Elixir library exposes as `Yog.Connectivity.scc`.
+  2. It needs a *mutable-looking* index/lowlink state threaded through a
+     recursive descent — the hardest thing to express functionally.
+  3. The property to verify is a partition property: every node belongs to
+     exactly one component, which is what the Elixir suite checks with
+     StreamData.
+
+  ## Algorithm
+
+  Tarjan's algorithm does one depth-first pass, maintaining:
+
+  - `counter` — a counter, incremented as each node is first visited.
+  - `visit_index` — `Map(Int, Int)`, node to its visit index.
+  - `lowlink` — `Map(Int, Int)`, node to the smallest index reachable from it.
+  - `stack` — the nodes currently on the DFS stack.
+  - `on_stack` — `Map(Int, Bool)`, membership of `stack` for O(1) checks.
+  - `components` — the finished components, accumulated.
+
+  When a node's `lowlink` equals its own visit index, it is the root of a
+  component: pop the stack down to it and emit that component.
+
+  ## State
+
+  The six pieces of state are bundled in a `State` record so each recursive
+  call threads one value rather than six. This is the closest a functional
+  language gets to the mutable arrays the imperative presentation uses, and
+  it is what the Elixir implementation does too (with a map).
+
+  ## Two parser constraints this module works around
+
+  - **`indices` is a reserved word.** It names the index telescope of a
+    dependent family in Cure, so a record field spelled `indices` is rejected
+    with a confusing `Missing separator` error. The field is `visit_index`.
+  - **Record literals must be one line.** A `State{...}` construction or
+    update split across lines is rejected, so the fields are packed onto one
+    line even where it reads long.
+
+  ## Totality
+
+  The recursion is over `Std.Map.entries` of a node's neighbors, which is a
+  structural descent, so the helpers certify. The outer driver iterates over
+  the node list, also structural.
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+
+  ## The DFS state threaded through Tarjan's algorithm.
+  rec State
+    counter: Int
+    visit_index: Map(Int, Int)
+    lowlink: Map(Int, Int)
+    stack: List(Int)
+    on_stack: Map(Int, Bool)
+    components: List(List(Int))
+
+  ## The initial state: nothing visited, empty stack, no components.
+  @total true
+  fn initial() -> State = State{counter: 0, visit_index: no_int_map(), lowlink: no_int_map(), stack: [], on_stack: no_bool_map(), components: []}
+
+  ## An empty `Map(Int, Int)`.
+  ##
+  ## A wrapper with a declared return type, because `Std.Map.new()` cannot
+  ## infer its own type parameters.
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  ## An empty `Map(Int, Bool)`.
+  @total true
+  local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
+
+  # -- Entry point ------------------------------------------------------------
+  ## The strongly connected components of `g`.
+  ##
+  ## Each component is a `List(Int)` of node ids. The components partition the
+  ## node set: every node appears in exactly one component.
+  ##
+  ## Runtime-only, since it calls the partial DFS cluster.
+  fn scc(g: Graph) -> List(List(Int)) = run(Std.Map.keys(g.nodes), g, initial()).components
+
+  ## Visit every node, in id order, skipping any already indexed.
+  ##
+  ## Not `@total true`: `run` calls `strong_connect`, which is mutually
+  ## recursive with `visit_neighbors` and `visit_one`. The checker closes a
+  ## mutual cycle only when every edge in it descends, and the
+  ## `strong_connect -> visit_neighbors -> visit_one -> strong_connect` loop
+  ## descends on a *neighbor id* rather than on a structural subterm of a
+  ## parameter. The whole DFS cluster is therefore runtime-only.
+  local fn run(nodes: List(Int), g: Graph, st: State) -> State = match nodes
+    [] ->
+      st
+    [v | rest] ->
+      pickup
+        Std.Map.has_key(st.visit_index, v) -> run(rest, g, st)
+        else                               -> run(rest, g, strong_connect(g, v, st))
+
+  # -- The DFS ----------------------------------------------------------------
+  ## Visit `v`: assign it an index, then recurse into its neighbors.
+  ##
+  ## After the neighbors are done, `v`'s lowlink either stayed at its own
+  ## index (it is a component root — pop the stack) or was lowered by a
+  ## back-edge (it belongs to an ancestor's component).
+  local fn strong_connect(g: Graph, v: Int, st: State) -> State =
+    let st = enter(v, st)
+    let st = visit_neighbors(g, v, Std.Map.entries(neighbors(g, v)), st)
+    pickup
+      Std.Map.get(st.lowlink, v) == Std.Map.get(st.visit_index, v) -> pop_component(v, st)
+      else -> st
+
+  ## Assign `v` its index and push it onto the stack.
+  @total true
+  local fn enter(v: Int, st: State) -> State = State{st | counter: st.counter + 1, visit_index: Std.Map.put(st.visit_index, v, st.counter), lowlink: Std.Map.put(st.lowlink, v, st.counter), stack: [v | st.stack], on_stack: Std.Map.put(st.on_stack, v, true)}
+
+  ## Recurse into each neighbor of `v` in turn.
+  local fn visit_neighbors(g: Graph, v: Int, entries: List(Tuple(Int, Int)), st: State) -> State = match entries
+    []         -> st
+    [e | rest] -> visit_neighbors(g, v, rest, visit_one(g, v, e, st))
+
+  ## Handle one neighbor `w` of `v`.
+  ##
+  ## Three cases, which is the whole of Tarjan's logic:
+  ##
+  ## - `w` not yet indexed: recurse, then lower `v`'s lowlink to `w`'s.
+  ## - `w` on the stack: a back-edge, lower `v`'s lowlink to `w`'s index.
+  ## - `w` finished: cross-edge to a closed component, ignore it.
+  local fn visit_one(g: Graph, v: Int, entry: Tuple(Int, Int), st: State) -> State = match entry
+    %[w, _weight] ->
+      pickup
+        Std.Map.has_key(st.visit_index, w) ->
+          pickup
+            Std.Map.get(st.on_stack, w) -> lower(v, Std.Map.get(st.visit_index, w), st)
+            else                        -> st
+        else ->
+          let st = strong_connect(g, w, st)
+          lower(v, Std.Map.get(st.lowlink, w), st)
+
+  ## Lower `v`'s lowlink to `candidate`, keeping the smaller of the two.
+  @total true
+  local fn lower(v: Int, candidate: Int, st: State) -> State = pickup
+    candidate < Std.Map.get(st.lowlink, v) ->
+      State{st | lowlink: Std.Map.put(st.lowlink, v, candidate)}
+    else ->
+      st
+
+  ## `v` is a component root: pop the stack down to and including `v`.
+  @total true
+  local fn pop_component(v: Int, st: State) -> State =
+    let popped = pop_until(v, st.stack, [])
+    State{st | stack: second(popped), on_stack: clear_stack(first(popped), st.on_stack), components: [first(popped) | st.components]}
+
+  ## Pop from `stack` until `v` has been popped, collecting the members.
+  ##
+  ## Returns `%[component, remaining_stack]`. `v` is guaranteed to be on the
+  ## stack, since `pop_component` is only called when its lowlink equals its
+  ## index.
+  @total true
+  local fn pop_until(v: Int, stack: List(Int), acc: List(Int)) -> Tuple(List(Int), List(Int)) = match stack
+    [] ->
+      %[acc, []]
+    [top | rest] ->
+      pickup
+        top == v -> %[[top | acc], rest]
+        else     -> pop_until(v, rest, [top | acc])
+
+  ## The first element of a pair.
+  @total true
+  local fn first(p: Tuple(List(Int), List(Int))) -> List(Int) = match p
+    %[a, _b] -> a
+
+  ## The second element of a pair.
+  @total true
+  local fn second(p: Tuple(List(Int), List(Int))) -> List(Int) = match p
+    %[_a, b] -> b
+
+  ## Mark every id in `ids` as no longer on the stack.
+  @total true
+  local fn clear_stack(ids: List(Int), on_stack: Map(Int, Bool)) -> Map(Int, Bool) = match ids
+    []          -> on_stack
+    [id | rest] -> clear_stack(rest, Std.Map.put(on_stack, id, false))

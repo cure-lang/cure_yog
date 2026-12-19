@@ -1,0 +1,83 @@
+mod Yog.IOTest
+  ###
+  Tests for `Yog.IO`.
+
+  The properties mirror the Elixir suite's `io_test.exs`: a TGF round-trip
+  preserves node and edge counts, and an adjacency list round-trips too.
+  ###
+
+  use Std.{Test, Map, List, String, Result}
+  use Yog.Graph
+  use Yog.IO
+
+  ## A directed path 0 -> 1 -> 2.
+  fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+
+  # -- TGF --------------------------------------------------------------------
+  ## The TGF output has a `#` separator.
+  fn test_tgf_separator() -> Unit = Std.Test.assert(Std.String.contains(to_tgf(path3()), '#'))
+
+  ## The TGF output has one line per node plus one per edge plus the separator.
+  fn test_tgf_lines() -> Unit = Std.Test.assert(Std.String.contains(to_tgf(path3()), '\n'))
+
+  ## A TGF round-trip preserves the node count.
+  fn test_tgf_roundtrip_nodes() -> Unit = match from_tgf(to_tgf(path3()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  ## A TGF round-trip preserves the edge count.
+  fn test_tgf_roundtrip_edges() -> Unit = match from_tgf(to_tgf(path3()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  ## An empty graph round-trips to an empty graph.
+  fn test_tgf_empty() -> Unit = match from_tgf(to_tgf(directed()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 0)
+    Error(_) -> Std.Test.assert(false)
+
+  ## A malformed edge line is an Error.
+  fn test_tgf_malformed() -> Unit = match from_tgf("0 a\n#\nnotanedge\n")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)
+
+  # -- Adjacency list ---------------------------------------------------------
+  ## The adjacency list has one line per node.
+  fn test_adj_list_lines() -> Unit = Std.Test.assert(Std.String.contains(to_adjacency_list(path3()), '\n'))
+
+  ## The adjacency list shows the colon separator.
+  fn test_adj_list_colon() -> Unit = Std.Test.assert(Std.String.contains(to_adjacency_list(path3()), ':'))
+
+  ## An adjacency list round-trip preserves the node count.
+  fn test_adj_roundtrip_nodes() -> Unit = match from_adjacency_list(to_adjacency_list(path3()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  ## An adjacency list round-trip preserves the edge count.
+  fn test_adj_roundtrip_edges() -> Unit = match from_adjacency_list(to_adjacency_list(path3()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  ## A malformed adjacency line is an Error.
+  fn test_adj_malformed() -> Unit = match from_adjacency_list("no colon here\n")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)
+
+  ## An empty adjacency list round-trips to an empty graph.
+  fn test_adj_empty() -> Unit = match from_adjacency_list("")
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 0)
+    Error(_) -> Std.Test.assert(false)
+
+  # -- Adjacency matrix -------------------------------------------------------
+  ## The matrix has one row per node.
+  fn test_matrix_rows() -> Unit = Std.Test.assert(Std.String.contains(to_adjacency_matrix(path3()), '\n'))
+
+  ## The matrix has a `1` for an edge and a `0` for no edge.
+  fn test_matrix_cells() -> Unit = Std.Test.assert(Std.String.contains(to_adjacency_matrix(path3()), '1'))
+
+  ## An empty graph renders the empty string.
+  fn test_matrix_empty() -> Unit = Std.Test.assert_eq(to_adjacency_matrix(directed()), "")
+
+  ## A single edge renders a 2x2 matrix.
+  fn test_matrix_single_edge() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    Std.Test.assert(Std.String.contains(to_adjacency_matrix(g), '1'))

@@ -1,0 +1,83 @@
+mod Yog.Pathfinding.Dijkstra
+  ###
+  Single-source shortest paths (Dijkstra's algorithm).
+
+  This is the second leg of the spike. It is the reason the pairing heap
+  exists: Dijkstra is the algorithm that needs a priority queue, and if the
+  heap and Dijkstra both work in Cure, the rest of the pathfinding family
+  (A*, Prim, Yen, bidirectional Dijkstra) follows the same shape.
+
+  ## Algorithm
+
+  Standard label-setting Dijkstra with a pairing heap:
+
+  1. Seed the heap with `(0, source)`.
+  2. Pop the minimum. If its key is stale (the node was already settled at a
+     lower distance), skip it.
+  3. Otherwise settle it and relax its outgoing edges, pushing improved
+     distances onto the heap.
+
+  ## Termination
+
+  The loop is `@total true`-free: it recurses on `pop(heap)`, a computed
+  value, which the termination checker cannot see as structurally smaller.
+  This is the same boundary the pairing heap's `drain_from` hit. The function
+  is runtime-only, which is exactly what the compiler note allows.
+
+  The *structural* helpers (`relax_neighbors`, `relax_one`) are `@total true`.
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+  use Yog.PairingHeap
+
+  ## Distances from `source` to every reachable node.
+  ##
+  ## Returns `Map(Int, Int)` of `{node => distance}`. Unreachable nodes are
+  ## absent from the map rather than mapped to a sentinel — a caller that
+  ## needs a total answer uses `distance(g, source, node)`.
+  fn shortest_paths(g: Graph, source: Int) -> Map(Int, Int) = loop(g, push(empty(), 0, source), Std.Map.new())
+
+  ## The main label-setting loop.
+  ##
+  ## `settled` holds the final distances. `heap` holds candidate labels, some
+  ## of which are stale — a node can be pushed more than once, and the first
+  ## pop of a node is the one that settles it.
+  fn loop(g: Graph, heap: Heap, settled: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
+    None() ->
+      settled
+    Some(%[d, u, rest]) ->
+      pickup
+        Std.Map.has_key(settled, u) ->
+          loop(g, rest, settled)
+        else ->
+          loop(g, relax_neighbors(g, u, d, rest), Std.Map.put(settled, u, d))
+
+  ## Relax every outgoing edge of `u`, pushing improved labels onto `heap`.
+  ##
+  ## Structural on the neighbor list, so this one certifies.
+  @total true
+  fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
+
+  ## Fold the `(neighbor, weight)` entries into the heap.
+  @total true
+  local fn relax_all(entries: List(Tuple(Int, Int)), d: Int, heap: Heap) -> Heap = match entries
+    []         -> heap
+    [e | rest] -> relax_all(rest, d, relax_one(e, d, heap))
+
+  ## Push one improved label, if the edge improves on what is already queued.
+  ##
+  ## Without a `dist` map to consult, every edge is pushed and staleness is
+  ## filtered at pop time. That is the standard lazy-Dijkstra trade: more heap
+  ## entries, simpler code, same answer.
+  @total true
+  local fn relax_one(entry: Tuple(Int, Int), d: Int, heap: Heap) -> Heap = match entry
+    %[v, w] -> push(heap, d + w, v)
+
+  ## The distance from `source` to `target`, or `None()` when unreachable.
+  fn distance(g: Graph, source: Int, target: Int) -> Option(Int) = Std.Map.fetch(shortest_paths(g, source), target)
+
+  ## The distance from `source` to `target`, falling back to `default`.
+  fn distance_or(g: Graph, source: Int, target: Int, default: Int) -> Int = match distance(g, source, target)
+    None()  -> default
+    Some(d) -> d

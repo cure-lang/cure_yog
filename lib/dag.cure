@@ -1,0 +1,282 @@
+mod Yog.DAG
+  ###
+  Algorithms for directed acyclic graphs.
+
+  - **longest_path** — the critical path in a weighted DAG.
+  - **shortest_path** — via dynamic programming over the topological order.
+  - **generations** — layer-by-layer ordering (parallel levels).
+  - **ancestors** / **descendants** — transitive reachability sets.
+  - **path_count** — how many distinct paths connect two nodes.
+  - **sources** / **sinks** — nodes with no in-edges / no out-edges.
+
+  ## Why a DAG makes this easy
+
+  Every one of these is O(V+E) on a DAG because the topological order gives a
+  single pass where every predecessor is already final. On a general graph you
+  would need Bellman-Ford for the longest path (it is NP-hard in general); on a
+  DAG it is one sweep.
+
+  Each function takes the topological order as a parameter rather than
+  computing it — the caller decides whether to check `acyclic` first.
+
+  ## Totality
+
+  The sweeps recurse on the topological order, which is a structural descent,
+  so they certify. `topological_sort` itself is runtime-only (it is in
+  `Yog.Traversal`).
+  ###
+
+  use Std.{Map, List, Result}
+  use Yog.Graph
+  use Yog.Traversal
+
+  # -- Sources and sinks ------------------------------------------------------
+  ## Nodes with no in-edges.
+  @total true
+  fn sources(g: Graph) -> List(Int) = keep_sources(Std.Map.keys(g.nodes), g, [])
+
+  ## Walk the node ids, keeping those with no predecessors.
+  @total true
+  local fn keep_sources(ids: List(Int), g: Graph, acc: List(Int)) -> List(Int) = match ids
+    [] ->
+      Std.List.reverse(acc)
+    [id | rest] ->
+      match Std.Map.size(predecessors(g, id)) == 0
+        true  -> keep_sources(rest, g, [id | acc])
+        false -> keep_sources(rest, g, acc)
+
+  ## Nodes with no out-edges.
+  @total true
+  fn sinks(g: Graph) -> List(Int) = keep_sinks(Std.Map.keys(g.nodes), g, [])
+
+  ## Walk the node ids, keeping those with no neighbors.
+  @total true
+  local fn keep_sinks(ids: List(Int), g: Graph, acc: List(Int)) -> List(Int) = match ids
+    [] ->
+      Std.List.reverse(acc)
+    [id | rest] ->
+      match Std.Map.size(neighbors(g, id)) == 0
+        true  -> keep_sinks(rest, g, [id | acc])
+        false -> keep_sinks(rest, g, acc)
+
+  # -- Longest path -----------------------------------------------------------
+  ## The longest path in a weighted DAG, as a distance map.
+  ##
+  ## One sweep over the topological order: each node's distance is the max over
+  ## its predecessors of `dist[p] + weight(p, id)`. Nodes with no predecessors
+  ## start at 0.
+  @total true
+  fn longest_path(g: Graph, order: List(Int)) -> Map(Int, Int) = sweep_longest(g, order, no_int_map())
+
+  ## Sweep the topological order, computing the longest distance.
+  @total true
+  local fn sweep_longest(g: Graph, order: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match order
+    []          -> acc
+    [id | rest] -> sweep_longest(g, rest, Std.Map.put(acc, id, longest_from_preds(g, id, acc)))
+
+  ## The longest distance to `id`: the max over its predecessors.
+  @total true
+  local fn longest_from_preds(g: Graph, id: Int, dists: Map(Int, Int)) -> Int = max_over(Std.Map.entries(predecessors(g, id)), id, dists, 0)
+
+  ## Walk the predecessor entries, taking the maximum `dist[p] + w`.
+  @total true
+  local fn max_over(es: List(Tuple(Int, Int)), id: Int, dists: Map(Int, Int), acc: Int) -> Int = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[p, w] -> max_over(rest, id, dists, max_of(acc, Std.Map.get_or(dists, p, 0) + w))
+
+  ## The larger of two ints.
+  @total true
+  local fn max_of(a: Int, b: Int) -> Int = match a > b
+    true  -> a
+    false -> b
+
+  ## An empty `Map(Int, Int)`.
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  # -- Shortest path ----------------------------------------------------------
+  ## The shortest path in a weighted DAG, as a distance map.
+  ##
+  ## Same sweep as `longest_path`, but taking the min. A node with no
+  ## predecessors starts at 0; a node whose predecessors are all unreachable
+  ## stays absent from the map.
+  @total true
+  fn shortest_path(g: Graph, order: List(Int)) -> Map(Int, Int) = sweep_shortest(g, order, no_int_map())
+
+  ## Sweep the topological order, computing the shortest distance.
+  @total true
+  local fn sweep_shortest(g: Graph, order: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match order
+    [] ->
+      acc
+    [id | rest] ->
+      match shortest_from_preds(g, id, acc)
+        None()  -> sweep_shortest(g, rest, acc)
+        Some(d) -> sweep_shortest(g, rest, Std.Map.put(acc, id, d))
+
+  ## The shortest distance to `id`, or `None()` when no predecessor is
+  ## reachable.
+  @total true
+  local fn shortest_from_preds(g: Graph, id: Int, dists: Map(Int, Int)) -> Option(Int) = match Std.Map.size(predecessors(g, id)) == 0
+    true  -> Some(0)
+    false -> min_over(Std.Map.entries(predecessors(g, id)), dists, None())
+
+  ## Walk the predecessor entries, taking the minimum `dist[p] + w`.
+  @total true
+  local fn min_over(es: List(Tuple(Int, Int)), dists: Map(Int, Int), acc: Option(Int)) -> Option(Int) = match es
+    [] ->
+      acc
+    [e | rest] ->
+      match e
+        %[p, w] ->
+          match Std.Map.fetch(dists, p)
+            None()   -> min_over(rest, dists, acc)
+            Some(dp) -> min_over(rest, dists, keep_min(acc, dp + w))
+
+  ## Keep the smaller of `acc` and `candidate`.
+  @total true
+  local fn keep_min(acc: Option(Int), candidate: Int) -> Option(Int) = match acc
+    None() ->
+      Some(candidate)
+    Some(current) ->
+      match candidate < current
+        true  -> Some(candidate)
+        false -> acc
+
+  # -- Generations ------------------------------------------------------------
+  ## Layer-by-layer ordering: each generation is the set of nodes whose
+  ## predecessors are all in earlier generations.
+  ##
+  ## This is the DAG's "parallel schedule" — all nodes in a generation could be
+  ## processed at once.
+  fn generations(g: Graph, order: List(Int)) -> List(List(Int)) = gen_loop(g, order, no_bool_map(), [])
+
+  ## Peel off one generation per round.
+  ##
+  ## `ready` is passed to `gen_step` as a parameter rather than bound with
+  ## `let`: it is used four times, and a `let` binding would be substituted
+  ## (and re-evaluated) at every use.
+  fn gen_loop(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match remaining
+    [] -> Std.List.reverse(acc)
+    _  -> gen_step(g, remaining, gen_ready(g, remaining, placed), placed, acc)
+
+  ## One generation round, with `ready` already computed.
+  fn gen_step(g: Graph, remaining: List(Int), ready: List(Int), placed: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(ready) == 0
+    true  -> Std.List.reverse(acc)
+    false -> gen_loop(g, drop_ids(remaining, ready), mark_all(ready, placed), [ready | acc])
+
+  ## The nodes in `remaining` whose predecessors are all placed.
+  @total true
+  local fn gen_ready(g: Graph, remaining: List(Int), placed: Map(Int, Bool)) -> List(Int) = gen_ready_walk(g, remaining, placed, [])
+
+  ## Walk `remaining`, keeping the ready ones.
+  @total true
+  local fn gen_ready_walk(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> List(Int) = match remaining
+    [] ->
+      Std.List.reverse(acc)
+    [id | rest] ->
+      match all_placed(Std.Map.keys(predecessors(g, id)), placed)
+        true  -> gen_ready_walk(g, rest, placed, [id | acc])
+        false -> gen_ready_walk(g, rest, placed, acc)
+
+  ## `true` when every id in `ids` is in `placed`.
+  @total true
+  local fn all_placed(ids: List(Int), placed: Map(Int, Bool)) -> Bool = match ids
+    [] ->
+      true
+    [id | rest] ->
+      match Std.Map.has_key(placed, id)
+        true  -> all_placed(rest, placed)
+        false -> false
+
+  ## `remaining` with every id in `ready` removed.
+  @total true
+  local fn drop_ids(remaining: List(Int), ready: List(Int)) -> List(Int) = Std.List.filter(remaining, fn(id) -> not_in(ready, id))
+
+  ## `true` when `x` does NOT occur in `xs`.
+  @total true
+  local fn not_in(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      true
+    [h | t] ->
+      match h == x
+        true  -> false
+        false -> not_in(t, x)
+
+  ## An empty `Map(Int, Bool)`.
+  @total true
+  local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
+
+  ## Mark every id in `ids` as placed.
+  @total true
+  local fn mark_all(ids: List(Int), placed: Map(Int, Bool)) -> Map(Int, Bool) = match ids
+    []          -> placed
+    [id | rest] -> mark_all(rest, Std.Map.put(placed, id, true))
+
+  # -- Ancestors and descendants ----------------------------------------------
+  ## Every node that can reach `id`, including `id` itself.
+  ##
+  ## Walks the predecessor edges backwards.
+  fn ancestors(g: Graph, id: Int) -> List(Int) = reach_back(Std.Map.keys(g.nodes), g, id, no_bool_map(), [])
+
+  ## Walk backwards from `id` over predecessor edges.
+  fn reach_back(ids: List(Int), g: Graph, id: Int, seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match ids
+    [] ->
+      Std.List.reverse(acc)
+    [v | rest] ->
+      match Std.Map.has_key(seen, v)
+        true ->
+          reach_back(rest, g, id, seen, acc)
+        false ->
+          match reaches(g, v, id)
+            true  -> reach_back(rest, g, id, Std.Map.put(seen, v, true), [v | acc])
+            false -> reach_back(rest, g, id, seen, acc)
+
+  ## `true` when `from` can reach `to` in `g`.
+  fn reaches(g: Graph, from: Int, to: Int) -> Bool = match from == to
+    true  -> true
+    false -> in_list(bfs(g, from), to)
+
+  ## `true` when `x` occurs in `xs`.
+  @total true
+  local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      match h == x
+        true  -> true
+        false -> in_list(t, x)
+
+  ## Every node reachable from `id`, including `id` itself.
+  fn descendants(g: Graph, id: Int) -> List(Int) = bfs(g, id)
+
+  # -- Path count -------------------------------------------------------------
+  ## How many distinct paths connect `from` to `to`.
+  ##
+  ## Dynamic programming over the topological order: `count[from] = 1`, and
+  ## each node's count is the sum over its predecessors. Returns 0 when `to` is
+  ## not reachable.
+  @total true
+  fn path_count(g: Graph, order: List(Int), from: Int, to: Int) -> Int = count_sweep(g, order, from, no_int_map(), to)
+
+  ## Sweep the topological order, accumulating path counts.
+  @total true
+  local fn count_sweep(g: Graph, order: List(Int), from: Int, acc: Map(Int, Int), to: Int) -> Int = match order
+    [] ->
+      Std.Map.get_or(acc, to, 0)
+    [id | rest] ->
+      match id == from
+        true  -> count_sweep(g, rest, from, Std.Map.put(acc, id, 1), to)
+        false -> count_sweep(g, rest, from, Std.Map.put(acc, id, count_from_preds(g, id, acc)), to)
+
+  ## The sum of the path counts of `id`'s predecessors.
+  @total true
+  local fn count_from_preds(g: Graph, id: Int, acc: Map(Int, Int)) -> Int = sum_preds(Std.Map.keys(predecessors(g, id)), acc, 0)
+
+  ## Walk the predecessor ids, summing their path counts.
+  @total true
+  local fn sum_preds(ids: List(Int), acc: Map(Int, Int), total: Int) -> Int = match ids
+    []         -> total
+    [p | rest] -> sum_preds(rest, acc, total + Std.Map.get_or(acc, p, 0))

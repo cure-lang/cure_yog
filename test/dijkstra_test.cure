@@ -1,0 +1,63 @@
+mod Yog.DijkstraTest
+  ###
+  Tests for `Yog.Pathfinding.Dijkstra`.
+
+  The first two are the deterministic cases. The third is the property the
+  Elixir suite checks with StreamData (`test/yog/pbt/pathfinding_test.exs`):
+  Dijkstra agrees with BFS on the shortest-path distance for unweighted
+  graphs. Here it is checked on one fixed graph rather than a generated one —
+  the generated version is Phase 3.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.PairingHeap
+  use Yog.Pathfinding.Dijkstra
+
+  ## A diamond: 0 -> 1 (1), 0 -> 2 (4), 1 -> 2 (2), 1 -> 3 (6), 2 -> 3 (3).
+  ##
+  ## The shortest path 0 -> 1 -> 2 -> 3 has weight 1 + 2 + 3 = 6, beating the
+  ## direct 0 -> 2 -> 3 (4 + 3 = 7) and 0 -> 1 -> 3 (1 + 6 = 7).
+  local fn diamond() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 4) |> add_edge(1, 2, 2) |> add_edge(1, 3, 6) |> add_edge(2, 3, 3)
+
+  ## The distance to the sink is the weight of the cheapest path.
+  fn test_diamond_shortest_distance() -> Unit = Std.Test.assert_eq(distance_or(diamond(), 0, 3, -1), 6)
+
+  ## Every node's distance from the source.
+  fn test_diamond_all_distances() -> Unit =
+    let d = shortest_paths(diamond(), 0)
+    Std.Test.assert_eq(Std.Map.get(d, 0), 0)
+    Std.Test.assert_eq(Std.Map.get(d, 1), 1)
+    Std.Test.assert_eq(Std.Map.get(d, 2), 3)
+    Std.Test.assert_eq(Std.Map.get(d, 3), 6)
+
+  ## An unreachable node has no distance.
+  fn test_unreachable_is_none() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(distance(g, 0, 1), None())
+
+  ## The source is at distance 0 from itself.
+  fn test_source_distance_is_zero() -> Unit = Std.Test.assert_eq(distance_or(diamond(), 0, 0, -1), 0)
+
+  ## An undirected edge is traversable in both directions.
+  fn test_undirected_is_bidirectional() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 5)
+    Std.Test.assert_eq(distance_or(g, 0, 1, -1), 5)
+    Std.Test.assert_eq(distance_or(g, 1, 0, -1), 5)
+
+  ## Dijkstra agrees with BFS on an unweighted graph — the property the Elixir
+  ## suite verifies with StreamData. Here: a 4-node path plus a shortcut.
+  fn test_agrees_with_bfs_on_unit_weights() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1) |> add_edge(0, 3, 1)
+    # BFS distance 0 -> 3 is 1 (the shortcut); Dijkstra must agree.
+    Std.Test.assert_eq(distance_or(g, 0, 3, -1), 1)
+    # 0 -> 2 is 2 via 0 -> 1 -> 2 or 0 -> 3 -> 2.
+    Std.Test.assert_eq(distance_or(g, 0, 2, -1), 2)
+
+  ## A stale heap entry does not overwrite a settled distance.
+  ##
+  ## Node 2 is first pushed at distance 4 (direct from 0), then again at 3
+  ## (via 1). The second pop must win.
+  fn test_stale_labels_are_discarded() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 2, 4) |> add_edge(0, 1, 1) |> add_edge(1, 2, 2)
+    Std.Test.assert_eq(distance_or(g, 0, 2, -1), 3)

@@ -1,0 +1,74 @@
+mod Yog.RenderTest
+  ###
+  Tests for `Yog.Render`.
+
+  The renderers build text, so the tests compare strings. The properties: a
+  directed graph renders `digraph`, an undirected one `graph`, a unit weight
+  prints no label, and every node and edge appears in the output.
+  ###
+
+  use Std.{Test, Map, List, String, Result}
+  use Yog.Graph
+  use Yog.Render
+
+  ## A directed path 0 -> 1 -> 2.
+  fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
+
+  ## A single weighted edge 0 -> 1 with weight 5.
+  fn weighted() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 5)
+
+  ## An undirected edge 0 - 1.
+  fn undirected_edge() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+
+  # -- DOT --------------------------------------------------------------------
+  ## A directed graph renders `digraph`.
+  fn test_dot_directed() -> Unit = Std.Test.assert(Std.String.has_prefix(to_dot(path3()), "digraph G {"))
+
+  ## An undirected graph renders `graph`.
+  fn test_dot_undirected() -> Unit = Std.Test.assert(Std.String.has_prefix(to_dot(undirected_edge()), "graph G {"))
+
+  ## The output ends with a closing brace.
+  fn test_dot_closes() -> Unit = Std.Test.assert(Std.String.has_suffix(to_dot(path3()), "}\n"))
+
+  ## Every node appears as an `n<id>;` line.
+  fn test_dot_nodes() -> Unit = Std.Test.assert(Std.String.contains(to_dot(path3()), 'n'))
+
+  ## A unit-weight edge prints no label.
+  fn test_dot_unit_weight_no_label() -> Unit = Std.Test.assert_eq(Std.String.contains(to_dot(path3()), '['), false)
+
+  ## A weighted edge prints its label.
+  fn test_dot_weighted_label() -> Unit = Std.Test.assert(Std.String.contains(to_dot(weighted()), '['))
+
+  ## An empty graph still renders a valid block.
+  fn test_dot_empty() -> Unit = Std.Test.assert(Std.String.has_prefix(to_dot(directed()), "digraph G {"))
+
+  # -- Mermaid ----------------------------------------------------------------
+  ## A directed graph renders `flowchart LR`.
+  fn test_mermaid_directed() -> Unit = Std.Test.assert(Std.String.has_prefix(to_mermaid(path3()), "flowchart LR"))
+
+  ## An undirected graph renders `flowchart TD`.
+  fn test_mermaid_undirected() -> Unit = Std.Test.assert(Std.String.has_prefix(to_mermaid(undirected_edge()), "flowchart TD"))
+
+  ## A unit-weight edge renders a plain arrow.
+  fn test_mermaid_unit_arrow() -> Unit = Std.Test.assert(Std.String.contains(to_mermaid(path3()), '-'))
+
+  ## A weighted edge renders the weight between bars.
+  fn test_mermaid_weighted() -> Unit = Std.Test.assert(Std.String.contains(to_mermaid(weighted()), '|'))
+
+  ## An empty graph still renders a block.
+  fn test_mermaid_empty() -> Unit = Std.Test.assert(Std.String.has_prefix(to_mermaid(directed()), "flowchart LR"))
+
+  # -- ASCII ------------------------------------------------------------------
+  ## The ASCII listing has one line per node.
+  fn test_ascii_lines() -> Unit = Std.Test.assert(Std.String.contains(to_ascii(path3()), '\n'))
+
+  ## The listing shows the arrow.
+  fn test_ascii_arrow() -> Unit = Std.Test.assert(Std.String.contains(to_ascii(path3()), '-'))
+
+  ## An empty graph renders the empty string.
+  fn test_ascii_empty() -> Unit = Std.Test.assert_eq(to_ascii(directed()), "")
+
+  ## A node with no edges still gets a line.
+  fn test_ascii_isolated() -> Unit =
+    let g = directed() |> add_node(0, 0)
+    Std.Test.assert(Std.String.contains(to_ascii(g), '\n'))

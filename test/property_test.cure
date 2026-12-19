@@ -1,0 +1,158 @@
+mod Yog.PropertyTest
+  ###
+  Tests for `Yog.Property`.
+
+  The properties mirror the Elixir suite's `bipartite_test.exs`,
+  `cyclicity_test.exs`, and `eulerian_test.exs`: a bipartite graph is
+  2-colourable with no monochromatic edge, a tree is connected and acyclic
+  with V-1 edges, and an Eulerian circuit starts and ends at the same node.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Property
+
+  ## An undirected path 0 - 1 - 2 - 3.
+  fn path4() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+
+  ## An undirected triangle 0 - 1 - 2 - 0.
+  fn triangle() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1)
+
+  ## An undirected 4-cycle 0 - 1 - 2 - 3 - 0.
+  fn cycle4() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1) |> add_edge(3, 0, 1)
+
+  ## The complete graph K_n.
+  fn complete_n(n: Int) -> Graph =
+    let g = add_nodes(0, n, undirected())
+    add_all_edges(0, n, g)
+
+  ## Add nodes `0..n-1`.
+  fn add_nodes(i: Int, n: Int, g: Graph) -> Graph = match i == n
+    true  -> g
+    false -> add_nodes(i + 1, n, add_node(g, i, i))
+
+  ## Add every edge `i < j`.
+  fn add_all_edges(i: Int, n: Int, g: Graph) -> Graph = match i == n
+    true  -> g
+    false -> add_all_edges(i + 1, n, add_row_edges(i, i + 1, n, g))
+
+  ## Add edges from `i` to every `j` in `j..n-1`.
+  fn add_row_edges(i: Int, j: Int, n: Int, g: Graph) -> Graph = match j == n
+    true  -> g
+    false -> add_row_edges(i, j + 1, n, add_edge(g, i, j, 1))
+
+  # -- Bipartite --------------------------------------------------------------
+  ## A path is bipartite.
+  fn test_path_bipartite() -> Unit = Std.Test.assert(bipartite(path4()))
+
+  ## A triangle is not bipartite.
+  fn test_triangle_not_bipartite() -> Unit = Std.Test.assert_eq(bipartite(triangle()), false)
+
+  ## A 4-cycle is bipartite.
+  fn test_cycle4_bipartite() -> Unit = Std.Test.assert(bipartite(cycle4()))
+
+  ## A self-loop makes a graph non-bipartite.
+  fn test_self_loop_not_bipartite() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_edge(0, 0, 1)
+    Std.Test.assert_eq(bipartite(g), false)
+
+  ## A complete graph K_3 is not bipartite, K_2 is.
+  fn test_complete_bipartite() -> Unit =
+    Std.Test.assert_eq(bipartite(complete_n(3)), false)
+    Std.Test.assert(bipartite(complete_n(2)))
+
+  ## An edgeless graph is bipartite.
+  fn test_edgeless_bipartite() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert(bipartite(g))
+
+  # -- Eulerian ---------------------------------------------------------------
+  ## A 4-cycle has an Eulerian circuit.
+  fn test_cycle4_eulerian_circuit() -> Unit = Std.Test.assert(eulerian_circuit(cycle4()))
+
+  ## A path has no Eulerian circuit (the ends have odd degree).
+  fn test_path_no_eulerian_circuit() -> Unit = Std.Test.assert_eq(eulerian_circuit(path4()), false)
+
+  ## A path has an Eulerian path.
+  fn test_path_eulerian_path() -> Unit = Std.Test.assert(eulerian_path(path4()))
+
+  ## A triangle has an Eulerian circuit.
+  fn test_triangle_eulerian_circuit() -> Unit = Std.Test.assert(eulerian_circuit(triangle()))
+
+  ## A star with 3 leaves has 4 odd-degree nodes — no Eulerian path.
+  fn test_star_no_eulerian_path() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(0, 3, 1)
+    Std.Test.assert_eq(eulerian_path(g), false)
+
+  ## An edgeless graph has an Eulerian circuit (vacuously).
+  fn test_edgeless_eulerian() -> Unit =
+    let g = undirected() |> add_node(0, 0)
+    Std.Test.assert(eulerian_circuit(g))
+
+  # -- Cliques ----------------------------------------------------------------
+  ## A triangle has one maximal clique of size 3.
+  fn test_triangle_max_clique() -> Unit = Std.Test.assert_eq(Std.List.length(max_clique(triangle())), 3)
+
+  ## A path has maximal cliques of size 2.
+  fn test_path_max_clique() -> Unit = Std.Test.assert_eq(Std.List.length(max_clique(path4())), 2)
+
+  ## K_4 has one maximal clique of size 4.
+  fn test_k4_max_clique() -> Unit = Std.Test.assert_eq(Std.List.length(max_clique(complete_n(4))), 4)
+
+  ## An edgeless graph has one maximal clique per node.
+  fn test_edgeless_max_clique() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(Std.List.length(max_clique(g)), 1)
+
+  ## The maximal cliques of a path cover its edges.
+  fn test_path_maximal_cliques() -> Unit = Std.Test.assert_eq(Std.List.length(maximal_cliques(path4())), 3)
+
+  # -- Structure --------------------------------------------------------------
+  ## A path is a tree.
+  fn test_path_is_tree() -> Unit = Std.Test.assert(tree(path4()))
+
+  ## A triangle is not a tree — it has a cycle.
+  fn test_triangle_not_tree() -> Unit = Std.Test.assert_eq(tree(triangle()), false)
+
+  ## A disconnected graph is not a tree.
+  fn test_disconnected_not_tree() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(tree(g), false)
+
+  ## A path is a forest.
+  fn test_path_is_forest() -> Unit = Std.Test.assert(forest(path4()))
+
+  ## A triangle is not a forest.
+  fn test_triangle_not_forest() -> Unit = Std.Test.assert_eq(forest(triangle()), false)
+
+  ## A path is connected; a two-component graph is not.
+  fn test_connected() -> Unit =
+    Std.Test.assert(connected(path4()))
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1)
+    Std.Test.assert_eq(connected(g), false)
+
+  ## K_4 is complete; a path is not.
+  fn test_complete() -> Unit =
+    Std.Test.assert(complete(complete_n(4)))
+    Std.Test.assert_eq(complete(path4()), false)
+
+  ## A single node is complete (vacuously).
+  fn test_single_node_complete() -> Unit =
+    let g = undirected() |> add_node(0, 0)
+    Std.Test.assert(complete(g))
+
+  # -- Planarity --------------------------------------------------------------
+  ## A path is planar.
+  fn test_path_planar() -> Unit = Std.Test.assert(planar(path4()))
+
+  ## K_5 is not planar — it has a K_5 clique.
+  fn test_k5_not_planar() -> Unit = Std.Test.assert_eq(planar(complete_n(5)), false)
+
+  ## K_4 is planar.
+  fn test_k4_planar() -> Unit = Std.Test.assert(planar(complete_n(4)))
+
+  ## A graph with more than 3V-6 edges is not planar.
+  fn test_too_many_edges_not_planar() -> Unit = Std.Test.assert_eq(planar(complete_n(6)), false)
+
+  ## A 4-cycle is planar.
+  fn test_cycle4_planar() -> Unit = Std.Test.assert(planar(cycle4()))

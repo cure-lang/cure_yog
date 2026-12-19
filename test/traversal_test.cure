@@ -1,0 +1,103 @@
+mod Yog.TraversalTest
+  ###
+  Tests for `Yog.Traversal`.
+
+  The properties checked here mirror the Elixir suite's `traversal_test.exs`:
+  BFS visits each reachable node exactly once, DFS and BFS agree on the
+  reachable set, a topological order respects every edge, and cyclicity is
+  exclusive.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.Graph
+  use Yog.Traversal
+
+  ## A diamond: 0 -> 1, 0 -> 2, 1 -> 3, 2 -> 3.
+  fn diamond() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(0, 2, 1) |> add_edge(1, 3, 1) |> add_edge(2, 3, 1)
+
+  ## A three-node cycle 0 -> 1 -> 2 -> 0.
+  fn cycle3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1)
+
+  # -- BFS --------------------------------------------------------------------
+  ## BFS visits every reachable node exactly once.
+  fn test_bfs_visits_each_node_once() -> Unit =
+    let order = bfs(diamond(), 0)
+    Std.Test.assert_eq(Std.List.length(order), 4)
+    Std.Test.assert_eq(Std.List.head(order, -1), 0)
+
+  ## BFS starts at the source and reaches the whole diamond.
+  fn test_bfs_from_source() -> Unit = Std.Test.assert_eq(bfs(diamond(), 0), [0, 1, 2, 3])
+
+  ## BFS from a sink reaches only itself.
+  fn test_bfs_from_sink() -> Unit = Std.Test.assert_eq(bfs(diamond(), 3), [3])
+
+  ## BFS on a graph with an unreachable node omits it.
+  fn test_bfs_omits_unreachable() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1)
+    Std.Test.assert_eq(bfs(g, 0), [0, 1])
+
+  # -- DFS --------------------------------------------------------------------
+  ## DFS and BFS visit the same set of reachable nodes.
+  fn test_dfs_and_bfs_agree_on_reachable_set() -> Unit =
+    let g = diamond()
+    let b = bfs(g, 0)
+    let d = dfs(g, 0)
+    Std.Test.assert_eq(Std.List.length(b), Std.List.length(d))
+    Std.Test.assert_eq(Std.List.length(d), 4)
+
+  ## DFS visits each reachable node exactly once.
+  fn test_dfs_visits_each_node_once() -> Unit =
+    let d = dfs(cycle3(), 0)
+    Std.Test.assert_eq(Std.List.length(d), 3)
+
+  ## DFS starts at the source.
+  fn test_dfs_starts_at_source() -> Unit = Std.Test.assert_eq(Std.List.head(dfs(diamond(), 0), -1), 0)
+
+  # -- Topological sort -------------------------------------------------------
+  ## A DAG has a topological order containing every node.
+  fn test_topological_sort_of_dag() -> Unit = match topological_sort(diamond())
+    None() ->
+      Std.Test.assert(false)
+    Some(order) ->
+      Std.Test.assert_eq(Std.List.length(order), 4)
+      Std.Test.assert_eq(Std.List.head(order, -1), 0)
+
+  ## In the order, 0 precedes 3 — every edge points forward.
+  fn test_topological_order_respects_edges() -> Unit = match topological_sort(diamond())
+    None() ->
+      Std.Test.assert(false)
+    Some(order) ->
+      Std.Test.assert_eq(Std.List.nth(order, 0, -1), 0)
+      Std.Test.assert_eq(Std.List.nth(order, 3, -1), 3)
+
+  ## A graph with a cycle has no topological order.
+  fn test_cycle_has_no_topological_order() -> Unit = Std.Test.assert_eq(topological_sort(cycle3()), None())
+
+  ## An empty graph sorts to the empty order.
+  fn test_empty_graph_sorts() -> Unit = Std.Test.assert_eq(topological_sort(directed()), Some([]))
+
+  ## A graph with no edges sorts to its node ids.
+  fn test_edgeless_graph_sorts() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1)
+    match topological_sort(g)
+      None()      -> Std.Test.assert(false)
+      Some(order) -> Std.Test.assert_eq(Std.List.length(order), 2)
+
+  # -- Reachability -----------------------------------------------------------
+  fn test_reachable() -> Unit =
+    Std.Test.assert(reachable(diamond(), 0, 3))
+    Std.Test.assert(reachable(diamond(), 0, 0))
+
+  fn test_not_reachable() -> Unit = Std.Test.assert_eq(reachable(diamond(), 3, 0), false)
+
+  # -- Acyclicity -------------------------------------------------------------
+  fn test_dag_is_acyclic() -> Unit = Std.Test.assert(acyclic(diamond()))
+
+  fn test_cycle_is_not_acyclic() -> Unit = Std.Test.assert_eq(acyclic(cycle3()), false)
+
+  fn test_empty_graph_is_acyclic() -> Unit = Std.Test.assert(acyclic(directed()))
+
+  ## A self-loop is a cycle.
+  fn test_self_loop_is_a_cycle() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_edge(0, 0, 1)
+    Std.Test.assert_eq(acyclic(g), false)
