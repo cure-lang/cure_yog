@@ -11,7 +11,7 @@ mod Yog.IO.Formats
   - **LEDA** — write (`to_leda`)
   ###
 
-  use Std.{Map, List, String, Result}
+  use Std.{Map, List, String, Char, Result}
   use Yog.Graph
 
   @total true
@@ -326,3 +326,182 @@ mod Yog.IO.Formats
   @total true
   local fn leda_edge(e: Tuple(Int, Int, Int)) -> String = match e
     %[u, v, w] -> s5(i2s(u + 1), " ", i2s(v + 1), " 0 |{", s2(i2s(w), "}|\n"))
+
+  ## Parse a LEDA.GRAPH string into a graph.
+  fn from_leda(text: String) -> Result(Graph, String) = leda_parse_header(non_blank_lines(Std.String.lines(text)))
+
+  @total true
+  local fn non_blank_lines(lines: List(String)) -> List(String) = match lines
+    [] ->
+      []
+    [l | rest] ->
+      match Std.String.trim(l)
+        "" -> non_blank_lines(rest)
+        s  -> [s | non_blank_lines(rest)]
+
+  local fn leda_parse_header(lines: List(String)) -> Result(Graph, String) = match lines
+    [hdr | r1] ->
+      pickup
+        hdr != "LEDA.GRAPH" ->
+          Error("invalid LEDA header")
+        else ->
+          match Std.List.drop(r1, 2)
+            [dir_s, n_s | rest] ->
+              let base: Graph = leda_blank(dir_s)
+              let n: Int = Std.String.to_int(n_s)
+              leda_parse_after_nodes(Std.List.drop(rest, n), add_0_to_n(0, n, base))
+            _ ->
+              Error("invalid LEDA header")
+    _ ->
+      Error("invalid LEDA header")
+
+  @total true
+  local fn leda_blank(dir_s: String) -> Graph = pickup
+    dir_s == "-2" -> undirected()
+    else          -> directed()
+
+  local fn leda_parse_after_nodes(lines: List(String), g: Graph) -> Result(Graph, String) = match lines
+    []        -> Ok(g)
+    [_m | es] -> leda_parse_edges(es, g)
+
+  local fn leda_parse_edges(lines: List(String), g: Graph) -> Result(Graph, String) = match lines
+    [] ->
+      Ok(g)
+    [line | rest] ->
+      match non_empty_tokens(Std.String.split_on(line, ' '))
+        [u_s, v_s | _] ->
+          let u: Int = Std.String.to_int(u_s) - 1
+          let v: Int = Std.String.to_int(v_s) - 1
+          leda_parse_edges(rest, add_edge(g, u, v, 1))
+        _ ->
+          Error(s2("malformed LEDA edge: ", line))
+
+  # -- GraphML parser ---------------------------------------------------------
+  ## Parse a GraphML string produced by `to_graphml/1` (or compatible XML).
+  fn from_graphml(text: String) -> Result(Graph, String) = graphml_walk(Std.String.lines(text), directed(), false)
+
+  local fn graphml_walk(lines: List(String), g: Graph, saw_graph: Bool) -> Result(Graph, String) = match lines
+    [] ->
+      pickup
+        saw_graph -> Ok(g)
+        else      -> Error("missing <graph> element in GraphML")
+    [line | rest] ->
+      let t: String = Std.String.trim(line)
+      pickup
+        Std.String.has_prefix(t, "<graphml>") ->
+          graphml_walk(rest, g, true)
+        Std.String.has_prefix(t, "<node ") ->
+          match extract_xml_attr(t, "id=\"")
+            None() ->
+              Error(s2("malformed GraphML node: ", t))
+            Some(s) ->
+              let id: Int = Std.String.to_int(s)
+              graphml_walk(rest, add_node(g, id, id), saw_graph)
+        Std.String.has_prefix(t, "<edge ") ->
+          match extract_xml_attr(t, "source=\"")
+            None() ->
+              Error(s2("malformed GraphML edge: ", t))
+            Some(us) ->
+              match extract_xml_attr(t, "target=\"")
+                None() ->
+                  Error(s2("malformed GraphML edge: ", t))
+                Some(vs) ->
+                  let u: Int = Std.String.to_int(us)
+                  let v: Int = Std.String.to_int(vs)
+                  graphml_walk(rest, add_edge(add_node(add_node(g, u, u), v, v), u, v, 1), saw_graph)
+        else ->
+          graphml_walk(rest, g, saw_graph)
+
+  @total true
+  local fn extract_xml_attr(line: String, key: String) -> Option(String) = match Std.String.split_once(line, key)
+    None()     -> None()
+    Some(pair) -> extract_after_quote(pair)
+
+  @total true
+  local fn extract_after_quote(pair: Tuple(String, String)) -> Option(String) = match pair
+    %[_before, after] ->
+      match Std.String.split_once(after, "\"")
+        None()      -> None()
+        Some(pair2) -> first_str(pair2)
+
+  @total true
+  local fn first_str(pair: Tuple(String, String)) -> Option(String) = match pair
+    %[val, _rest] -> Some(val)
+
+  # -- Graph6 (Brendan McKay compact ASCII format) ----------------------------
+  ## Encode an undirected graph on `0..n-1` (`n <= 62`) in Graph6 format.
+  fn to_graph6(g: Graph) -> String =
+    let n: Int = node_count(g)
+    let hdr_char: Char = Std.Char.from_valid_code_point(n + 63)
+    let bits: List(Int) = g6_upper_bits(g, 1, 0, n, [])
+    let chars: List(Char) = [hdr_char | g6_pack_bits(Std.List.reverse(bits))]
+    Std.String.from_characters(chars)
+
+  local fn g6_upper_bits(g: Graph, j: Int, i: Int, n: Int, acc: List(Int)) -> List(Int) = pickup
+    j >= n ->
+      acc
+    i >= j ->
+      g6_upper_bits(g, j + 1, 0, n, acc)
+    else ->
+      let bit: Int = g6_edge_bit(g, i, j)
+      g6_upper_bits(g, j, i + 1, n, [bit | acc])
+
+  @total true
+  local fn g6_edge_bit(g: Graph, i: Int, j: Int) -> Int = match edge_weight(g, i, j)
+    None()  -> 0
+    Some(_) -> 1
+
+  local fn g6_pack_bits(bits: List(Int)) -> List(Char) = match bits
+    [] -> []
+    _  -> g6_pack_chunk(bits, 0, 0)
+
+  local fn g6_pack_chunk(bits: List(Int), count: Int, val: Int) -> List(Char) = pickup
+    count == 6 ->
+      [Std.Char.from_valid_code_point(val + 63) | g6_pack_bits(bits)]
+    else ->
+      match bits
+        []         -> [Std.Char.from_valid_code_point(shift_left_zeros(val, 6 - count) + 63)]
+        [b | rest] -> g6_pack_chunk(rest, count + 1, val * 2 + b)
+
+  local fn shift_left_zeros(val: Int, rem: Int) -> Int = pickup
+    rem <= 0 -> val
+    else     -> shift_left_zeros(val * 2, rem - 1)
+
+  ## Decode a Graph6 string (`n <= 62`) into an undirected graph on `0..n-1`.
+  fn from_graph6(text: String) -> Result(Graph, String) = match Std.String.characters(Std.String.trim(text))
+    [] ->
+      Error("empty graph6 string")
+    [hdr | rest] ->
+      let n: Int = Std.Char.code_point(hdr) - 63
+      pickup
+        n < 0 or n > 62 ->
+          Error("unsupported graph6 node count")
+        else ->
+          let bits: List(Int) = g6_unpack_chars(rest)
+          Ok(g6_apply_bits(bits, 1, 0, n, add_0_to_n_undirected(0, n, undirected())))
+
+  local fn add_0_to_n_undirected(i: Int, n: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> add_0_to_n_undirected(i + 1, n, add_node(g, i, i))
+
+  @total true
+  local fn g6_unpack_chars(cs: List(Char)) -> List(Int) = match cs
+    []         -> []
+    [c | rest] -> Std.List.append(g6_byte_to_bits(Std.Char.code_point(c) - 63), g6_unpack_chars(rest))
+
+  @total true
+  local fn g6_byte_to_bits(v: Int) -> List(Int) = [v / 32 % 2, v / 16 % 2, v / 8 % 2, v / 4 % 2, v / 2 % 2, v % 2]
+
+  local fn g6_apply_bits(bits: List(Int), j: Int, i: Int, n: Int, g: Graph) -> Graph = pickup
+    j >= n ->
+      g
+    i >= j ->
+      g6_apply_bits(bits, j + 1, 0, n, g)
+    else ->
+      match bits
+        [] ->
+          g
+        [b | rest] ->
+          pickup
+            b == 1 -> g6_apply_bits(rest, j, i + 1, n, add_edge(g, i, j, 1))
+            else   -> g6_apply_bits(rest, j, i + 1, n, g)

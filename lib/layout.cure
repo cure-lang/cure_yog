@@ -241,3 +241,60 @@ mod Yog.Layout
     x < lo -> lo
     x > hi -> hi
     else   -> x
+
+  # -- Tutte barycentric layout -----------------------------------------------
+  ## Tutte's barycentric planar embedding: pins `outer_face` on a circle of
+  ## `radius` and relaxes every interior node to the barycenter of its neighbors.
+  fn tutte_layout(g: Graph, outer_face: List(Int), radius: Int, iterations: Int) -> Map(Int, Point) =
+    let n_outer: Int = Std.List.length(outer_face)
+    let pinned: Map(Int, Point) = circular_walk(outer_face, 0, max_one(n_outer), radius, no_point_map())
+    let ids: List(Int) = node_ids(g)
+    let pos0: Map(Int, Point) = tutte_init_interior(ids, pinned)
+    tutte_iter(g, ids, outer_face, pos0, iterations)
+
+  @total true
+  local fn tutte_init_interior(ids: List(Int), pos: Map(Int, Point)) -> Map(Int, Point) = match ids
+    [] ->
+      pos
+    [v | rest] ->
+      pickup
+        Std.Map.has_key(pos, v) -> tutte_init_interior(rest, pos)
+        else                    -> tutte_init_interior(rest, Std.Map.put(pos, v, Point{x: 0, y: 0}))
+
+  local fn tutte_iter(g: Graph, ids: List(Int), outer: List(Int), pos: Map(Int, Point), rem: Int) -> Map(Int, Point) = pickup
+    rem <= 0 -> pos
+    else     -> tutte_iter(g, ids, outer, tutte_step(ids, g, outer, pos, pos), rem - 1)
+
+  @total true
+  local fn tutte_step(ids: List(Int), g: Graph, outer: List(Int), old_pos: Map(Int, Point), acc: Map(Int, Point)) -> Map(Int, Point) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      pickup
+        in_int_list(outer, v) ->
+          tutte_step(rest, g, outer, old_pos, acc)
+        else ->
+          let nbrs: List(Int) = Std.Map.keys(neighbors(g, v))
+          let deg: Int = Std.List.length(nbrs)
+          pickup
+            deg == 0 ->
+              tutte_step(rest, g, outer, old_pos, acc)
+            else ->
+              tutte_step(rest, g, outer, old_pos, Std.Map.put(acc, v, barycenter(nbrs, old_pos, 0, 0, deg)))
+
+  @total true
+  local fn barycenter(nbrs: List(Int), pos: Map(Int, Point), sx: Int, sy: Int, deg: Int) -> Point = match nbrs
+    [] ->
+      Point{x: sx / deg, y: sy / deg}
+    [u | rest] ->
+      let p: Point = get_pt(pos, u)
+      barycenter(rest, pos, sx + p.x, sy + p.y, deg)
+
+  @total true
+  local fn in_int_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_int_list(t, x)

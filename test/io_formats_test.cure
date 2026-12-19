@@ -64,3 +64,30 @@ mod Yog.IO.FormatsTest
   fn test_leda_format() -> Unit =
     let s = to_leda(sample_dag())
     Std.Test.assert(Std.String.has_prefix(s, "LEDA.GRAPH\n"))
+
+  fn test_leda_roundtrip() -> Unit = match from_leda(to_leda(sample_dag()))
+    Ok(g) ->
+      Std.Test.assert_eq(node_count(g), 3)
+      Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) ->
+      Std.Test.assert(false)
+
+  fn test_graphml_roundtrip() -> Unit = match from_graphml(to_graphml(sample_dag()))
+    Ok(g) ->
+      Std.Test.assert_eq(node_count(g), 3)
+      Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) ->
+      Std.Test.assert(false)
+
+  fn test_graph6_roundtrip_triangle() -> Unit =
+    let tri = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1)
+    match from_graph6(to_graph6(tri))
+      Ok(g) ->
+        Std.Test.assert_eq(node_count(g), 3)
+        Std.Test.assert_eq(edge_count(g), 6)
+      Error(_) ->
+        Std.Test.assert(false)
+
+  fn test_graph6_empty_error() -> Unit = match from_graph6("")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)

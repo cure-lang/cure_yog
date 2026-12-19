@@ -48,3 +48,11 @@ mod Yog.LayoutTest
       Some(p) -> Std.Test.assert(p.x >= 0 and p.x <= 200 and p.y >= 0 and p.y <= 200)
 
   fn test_spring_layout_empty() -> Unit = Std.Test.assert_eq(Std.Map.size(spring_layout(undirected(), 100, 100, 10, 1)), 0)
+
+  fn test_tutte_layout_wheel_hub_near_origin() -> Unit =
+    let g = wheel(5)
+    let pts = tutte_layout(g, [1, 2, 3, 4], 100, 20)
+    Std.Test.assert_eq(Std.Map.size(pts), 5)
+    match Std.Map.fetch(pts, 0)
+      None()  -> Std.Test.assert(false)
+      Some(p) -> Std.Test.assert(p.x >= -5 and p.x <= 5 and p.y >= -5 and p.y <= 5)
