@@ -638,6 +638,12 @@ mod Yog.Property
   fn tree_decomposition(g: Graph) -> List(List(Int)) = td_eliminate(g, [])
 
   ## Upper bound on the treewidth of `g` (`max(|bag| - 1)` over all bags).
+  ##
+  ##   cure> Yog.Property.treewidth_upper(Yog.Generator.path(4))
+  ##   => 1
+  ##
+  ##   cure> Yog.Property.treewidth_upper(Yog.Generator.complete(4))
+  ##   => 3
   fn treewidth_upper(g: Graph) -> Int = td_max_width(tree_decomposition(g), 0)
 
   @total true

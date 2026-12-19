@@ -218,6 +218,9 @@ mod Yog.Flow
 
   # -- Edge-disjoint paths ----------------------------------------------------
   ## Maximum number of edge-disjoint paths from `source` to `sink`.
+  ##
+  ##   cure> Yog.Flow.edge_disjoint_path_count(Yog.Generator.cycle(4), 0, 2)
+  ##   => 2
   fn edge_disjoint_path_count(g: Graph, source: Int, sink: Int) -> Int = edmonds_karp(map_edges(g, fn(_w) -> 1), source, sink).max_flow
 
   # -- Stoer-Wagner Global Min-Cut --------------------------------------------

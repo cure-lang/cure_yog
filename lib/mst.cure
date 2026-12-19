@@ -79,6 +79,9 @@ mod Yog.MST
 
   # -- Kruskal ----------------------------------------------------------------
   ## Minimum spanning tree (or forest) using Kruskal's algorithm.
+  ##
+  ##   cure> Yog.MST.kruskal(Yog.Generator.complete(4)).total_weight
+  ##   => 3
   fn kruskal(g: Graph) -> MstResult = kruskal_walk(sort_edges(unique_edges(g)), from_elements(node_ids(g)), [], 0)
 
   local fn kruskal_walk(es: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match es
@@ -93,6 +96,9 @@ mod Yog.MST
 
   # -- Prim -------------------------------------------------------------------
   ## Minimum spanning tree (or forest) using Prim's algorithm with a pairing heap.
+  ##
+  ##   cure> Yog.MST.prim(Yog.Generator.cycle(5)).total_weight
+  ##   => 4
   fn prim(g: Graph) -> MstResult = prim_components(node_ids(g), g, no_int_map(), [], 0)
 
   local fn prim_components(ids: List(Int), g: Graph, visited: Map(Int, Int), acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult = match ids
@@ -158,6 +164,9 @@ mod Yog.MST
 
   # -- Boruvka ----------------------------------------------------------------
   ## Minimum spanning tree (or forest) using Boruvka's algorithm.
+  ##
+  ##   cure> Yog.MST.boruvka(Yog.Generator.path(5)).total_weight
+  ##   => 4
   fn boruvka(g: Graph) -> MstResult = boruvka_round(unique_edges(g), from_elements(node_ids(g)), [], 0)
 
   local fn boruvka_round(es: List(Tuple(Int, Int, Int)), ds: DisjointSet, acc: List(Tuple(Int, Int, Int)), total: Int) -> MstResult =

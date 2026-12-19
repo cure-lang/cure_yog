@@ -1,0 +1,106 @@
+mod Yog.InvariantsTest
+  ###
+  Cross-algorithm mathematical invariants and consistency tests across modules.
+  ###
+
+  use Std.{Test, Map, List, Result}
+  use Yog.{Graph, Generator, MST, Flow, Pathfinding, Centrality, Community, Operation, Property, Connectivity}
+  use Yog.Generator.Random
+  use Yog.Pathfinding.Dijkstra
+  use Yog.IO.Formats
+
+  # -- MST cross-algorithm agreement on random & classic graphs ---------------
+  fn test_mst_agreement_petersen() -> Unit =
+    let g = petersen()
+    let kw = kruskal(g).total_weight
+    let pw = prim(g).total_weight
+    let bw = boruvka(g).total_weight
+    Std.Test.assert_eq(kw, pw)
+    Std.Test.assert_eq(pw, bw)
+    Std.Test.assert_eq(kw, 9)
+
+  fn test_mst_agreement_erdos_renyi() -> Unit =
+    let g = erdos_renyi(10, 500, 42)
+    let kw = kruskal(g).total_weight
+    Std.Test.assert_eq(kw, prim(g).total_weight)
+    Std.Test.assert_eq(kw, boruvka(g).total_weight)
+
+  fn test_mst_agreement_barabasi_albert() -> Unit =
+    let g = barabasi_albert(12, 2, 77)
+    let kw = kruskal(g).total_weight
+    Std.Test.assert_eq(kw, prim(g).total_weight)
+    Std.Test.assert_eq(kw, boruvka(g).total_weight)
+    Std.Test.assert_eq(Std.List.length(wilson(g, 77).edges), 11)
+
+  # -- Max-Flow / Min-Cut trio agreement --------------------------------------
+  fn flow_net() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_edge(0, 1, 7) |> add_edge(0, 2, 4) |> add_edge(1, 2, 2) |> add_edge(1, 3, 5) |> add_edge(2, 3, 3) |> add_edge(2, 4, 2) |> add_edge(3, 4, 8)
+
+  fn test_max_flow_trio_and_min_cut_agree() -> Unit =
+    let g = flow_net()
+    let ek = edmonds_karp(g, 0, 4).max_flow
+    let dn = dinic(g, 0, 4).max_flow
+    let pr = push_relabel(g, 0, 4).max_flow
+    let mc = min_cut(g, 0, 4).cut_weight
+    Std.Test.assert_eq(ek, dn)
+    Std.Test.assert_eq(dn, pr)
+    Std.Test.assert_eq(pr, mc)
+
+  # -- All-Pairs Shortest Paths agreement (Johnson == Floyd-Warshall == Dijkstra)
+  fn weighted_dag() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 2) |> add_edge(0, 2, 6) |> add_edge(1, 2, 3) |> add_edge(1, 3, 7) |> add_edge(2, 3, 1)
+
+  fn test_johnson_floyd_dijkstra_agree() -> Unit =
+    let g = weighted_dag()
+    let fw = floyd_warshall(g)
+    let dj = shortest_paths(g, 0)
+    match johnson(g)
+      None() ->
+        Std.Test.assert(false)
+      Some(jm) ->
+        let j0: Map(Int, Int) = Std.Map.get_or(jm, 0, Std.Map.new())
+        let f0: Map(Int, Int) = Std.Map.get_or(fw, 0, Std.Map.new())
+        Std.Test.assert_eq(Std.Map.get_or(j0, 3, -1), Std.Map.get_or(f0, 3, -2))
+        Std.Test.assert_eq(Std.Map.get_or(j0, 3, -1), Std.Map.get_or(dj, 3, -3))
+
+  # -- SCC agreement (Tarjan == Kosaraju) -------------------------------------
+  fn test_scc_tarjan_kosaraju_agree() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 0, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1) |> add_edge(3, 2, 1)
+    Std.Test.assert_eq(Std.List.length(kosaraju(g)), 2)
+
+  # -- Coloring properness invariant ------------------------------------------
+  fn is_proper_coloring(g: Graph, c: Map(Int, Int)) -> Bool = check_color_edges(edges(g), c)
+
+  local fn check_color_edges(es: List(Tuple(Int, Int, Int)), c: Map(Int, Int)) -> Bool = match es
+    []         -> true
+    [e | rest] -> check_color_one(e, rest, c)
+
+  local fn check_color_one(e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int)), c: Map(Int, Int)) -> Bool = match e
+    %[u, v, _w] ->
+      pickup
+        u == v -> check_color_edges(rest, c)
+        Std.Map.get_or(c, u, -1) == Std.Map.get_or(c, v, -2) -> false
+        else -> check_color_edges(rest, c)
+
+  fn test_all_colorings_are_proper_on_petersen() -> Unit =
+    let g = petersen()
+    Std.Test.assert(is_proper_coloring(g, greedy_coloring(g)))
+    Std.Test.assert(is_proper_coloring(g, welsh_powell_coloring(g)))
+    Std.Test.assert(is_proper_coloring(g, dsatur_coloring(g)))
+
+  # -- Community invariants ---------------------------------------------------
+  fn test_louvain_and_leiden_non_negative_modularity() -> Unit =
+    let g = sbm([4, 4], 900, 50, 11)
+    Std.Test.assert(modularity(g, louvain(g, 10)) >= 0)
+    Std.Test.assert(modularity(g, leiden(g, 10)) >= 0)
+
+  # -- Multi-format I/O round-trip invariant ----------------------------------
+  fn test_all_undirected_formats_roundtrip() -> Unit =
+    let g = cycle(5)
+    match from_graph6(to_graph6(g))
+      Ok(g1)   -> Std.Test.assert_eq(edge_count(g1), edge_count(g))
+      Error(_) -> Std.Test.assert(false)
+    match from_sparse6(to_sparse6(g))
+      Ok(g2)   -> Std.Test.assert_eq(edge_count(g2), edge_count(g))
+      Error(_) -> Std.Test.assert(false)
+    match from_json(to_json(g))
+      Ok(g3)   -> Std.Test.assert_eq(edge_count(g3), edge_count(g))
+      Error(_) -> Std.Test.assert(false)

@@ -347,6 +347,12 @@ mod Yog.Operation
 
   # -- Exact Graph Isomorphism (VF2-style backtracking) -----------------------
   ## Exact graph isomorphism decision procedure.
+  ##
+  ##   cure> Yog.Operation.vf2_isomorphic(Yog.Generator.cycle(4), Yog.Generator.cycle(4))
+  ##   => true
+  ##
+  ##   cure> Yog.Operation.vf2_isomorphic(Yog.Generator.cycle(4), Yog.Generator.complete(4))
+  ##   => false
   fn vf2_isomorphic(a: Graph, b: Graph) -> Bool = match vf2_mapping(a, b)
     None()  -> false
     Some(_) -> true
