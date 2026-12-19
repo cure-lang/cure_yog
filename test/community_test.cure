@@ -51,3 +51,14 @@ mod Yog.CommunityTest
     let part = fluid_communities(two_triangles(), 2, 15)
     Std.Test.assert_eq(Std.Map.size(part), 6)
     Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)
+
+  fn test_leiden_finds_two_communities() -> Unit =
+    let part = leiden(two_triangles(), 10)
+    Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)
+
+  fn test_walktrap_splits_two_triangles() -> Unit =
+    let part = walktrap(two_triangles(), 3, 2)
+    Std.Test.assert_eq(Std.Map.size(part), 6)
+    Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)
+    Std.Test.assert_eq(Std.Map.get_or(part, 0, -1), Std.Map.get_or(part, 1, -2))
+    Std.Test.assert_eq(Std.Map.get_or(part, 3, -1), Std.Map.get_or(part, 4, -2))

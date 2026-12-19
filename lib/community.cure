@@ -498,3 +498,164 @@ mod Yog.Community
       let sz: Int = Std.Map.get_or(sizes, c, 1)
       let density: Int = 1000000 / sz
       fluid_scores(rest, part, sizes, Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + density))
+
+  # -- Leiden (Louvain + connectivity refinement) -----------------------------
+  ## Community detection via Leiden: greedy modularity optimization followed by
+  ## connectivity refinement guaranteeing every community is connected.
+  fn leiden(g: Graph, max_passes: Int) -> Map(Int, Int) =
+    let p1: Map(Int, Int) = louvain(g, max_passes)
+    let refined: Map(Int, Int) = leiden_refine(g, community_groups(p1), 0, no_int_map())
+    let two_m: Int = total_weight(edges(g), 0)
+    pickup
+      two_m == 0 -> refined
+      else       -> louvain_loop(g, node_ids(g), refined, two_m, max_passes)
+
+  local fn leiden_refine(g: Graph, groups: List(List(Int)), next_id: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match groups
+    [] ->
+      acc
+    [grp | rest] ->
+      let sub_comps: List(List(Int)) = connected_components(subgraph(g, grp))
+      leiden_after_sub(g, rest, assign_comp_ids(sub_comps, next_id, acc))
+
+  local fn leiden_after_sub(g: Graph, rest: List(List(Int)), res: Tuple(Int, Map(Int, Int))) -> Map(Int, Int) = match res
+    %[next2, acc2] -> leiden_refine(g, rest, next2, acc2)
+
+  @total true
+  local fn assign_comp_ids(comps: List(List(Int)), cid: Int, acc: Map(Int, Int)) -> Tuple(Int, Map(Int, Int)) = match comps
+    []         -> %[cid, acc]
+    [c | rest] -> assign_comp_ids(rest, cid + 1, assign_nodes(c, cid, acc))
+
+  @total true
+  local fn assign_nodes(nodes: List(Int), cid: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match nodes
+    []         -> acc
+    [v | rest] -> assign_nodes(rest, cid, Std.Map.put(acc, v, cid))
+
+  # -- Walktrap (random-walk distance hierarchical clustering) ----------------
+  ## Detect `target_k` communities using Walktrap's random-walk transition
+  ## probability distances (`walk_len` steps, scaled by 1_000_000).
+  fn walktrap(g: Graph, walk_len: Int, target_k: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    let n: Int = Std.List.length(ids)
+    pickup
+      n == 0 ->
+        no_int_map()
+      else ->
+        let probs: Map(Int, Map(Int, Int)) = wt_all_walks(ids, g, walk_len, no_adj_map())
+        let init_groups: List(List(Int)) = wt_singleton_groups(ids)
+        let merged: List(List(Int)) = wt_merge_loop(init_groups, max_one_k(target_k), ids, probs)
+        wt_groups_to_map(merged, 0, no_int_map())
+
+  @total true
+  local fn no_adj_map() -> Map(Int, Map(Int, Int)) = Std.Map.new()
+
+  @total true
+  local fn max_one_k(k: Int) -> Int = pickup
+    k < 1 -> 1
+    else  -> k
+
+  @total true
+  local fn wt_singleton_groups(ids: List(Int)) -> List(List(Int)) = match ids
+    []         -> []
+    [v | rest] -> [[v] | wt_singleton_groups(rest)]
+
+  local fn wt_all_walks(ids: List(Int), g: Graph, steps: Int, acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      wt_all_walks(rest, g, steps, Std.Map.put(acc, v, wt_walk_dist(g, Std.Map.put(no_int_map(), v, 1000000), steps)))
+
+  local fn wt_walk_dist(g: Graph, dist: Map(Int, Int), rem: Int) -> Map(Int, Int) = pickup
+    rem <= 0 -> dist
+    else     -> wt_walk_dist(g, wt_walk_step(Std.Map.entries(dist), g, no_int_map()), rem - 1)
+
+  @total true
+  local fn wt_walk_step(es: List(Tuple(Int, Int)), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    []         -> acc
+    [e | rest] -> wt_walk_step(rest, g, wt_spread_one(e, g, acc))
+
+  @total true
+  local fn wt_spread_one(e: Tuple(Int, Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[u, p] ->
+      let nbrs: List(Int) = Std.Map.keys(neighbors(g, u))
+      let deg: Int = Std.List.length(nbrs)
+      pickup
+        deg == 0 -> Std.Map.put(acc, u, Std.Map.get_or(acc, u, 0) + p)
+        else     -> wt_add_share(nbrs, p / deg, acc)
+
+  @total true
+  local fn wt_add_share(nbrs: List(Int), share: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match nbrs
+    []         -> acc
+    [v | rest] -> wt_add_share(rest, share, Std.Map.put(acc, v, Std.Map.get_or(acc, v, 0) + share))
+
+  local fn wt_merge_loop(groups: List(List(Int)), target_k: Int, all_ids: List(Int), probs: Map(Int, Map(Int, Int))) -> List(List(Int)) = pickup
+    Std.List.length(groups) <= target_k ->
+      groups
+    else ->
+      wt_do_merge(groups, wt_closest_pair(groups, 0, all_ids, probs, 0, 1, 1000000000), target_k, all_ids, probs)
+
+  local fn wt_do_merge(groups: List(List(Int)), best: Tuple(Int, Int), target_k: Int, all_ids: List(Int), probs: Map(Int, Map(Int, Int))) -> List(List(Int)) = match best
+    %[i, j] ->
+      let gi: List(Int) = nth_clique(groups, i)
+      let gj: List(Int) = nth_clique(groups, j)
+      let merged: List(Int) = Std.List.append(gi, gj)
+      let next_groups: List(List(Int)) = [merged | wt_drop_two(groups, 0, i, j)]
+      wt_merge_loop(next_groups, target_k, all_ids, probs)
+
+  @total true
+  local fn wt_drop_two(gs: List(List(Int)), idx: Int, i: Int, j: Int) -> List(List(Int)) = match gs
+    [] ->
+      []
+    [g | rest] ->
+      pickup
+        idx == i or idx == j -> wt_drop_two(rest, idx + 1, i, j)
+        else                 -> [g | wt_drop_two(rest, idx + 1, i, j)]
+
+  local fn wt_closest_pair(gs: List(List(Int)), i: Int, all_ids: List(Int), probs: Map(Int, Map(Int, Int)), bi: Int, bj: Int, best_d: Int) -> Tuple(Int, Int) = match gs
+    [] ->
+      %[bi, bj]
+    [g | rest] ->
+      wt_closest_after(rest, i, all_ids, probs, wt_closest_inner(g, i, rest, i + 1, all_ids, probs, bi, bj, best_d))
+
+  local fn wt_closest_after(rest: List(List(Int)), i: Int, all_ids: List(Int), probs: Map(Int, Map(Int, Int)), cur: Tuple(Int, Int, Int)) -> Tuple(Int, Int) = match cur
+    %[bi, bj, bd] -> wt_closest_pair(rest, i + 1, all_ids, probs, bi, bj, bd)
+
+  local fn wt_closest_inner(g1: List(Int), i: Int, rest: List(List(Int)), j: Int, all_ids: List(Int), probs: Map(Int, Map(Int, Int)), bi: Int, bj: Int, best_d: Int) -> Tuple(Int, Int, Int) = match rest
+    [] ->
+      %[bi, bj, best_d]
+    [g2 | more] ->
+      let d: Int = wt_group_dist(g1, g2, all_ids, probs)
+      pickup
+        d < best_d -> wt_closest_inner(g1, i, more, j + 1, all_ids, probs, i, j, d)
+        else       -> wt_closest_inner(g1, i, more, j + 1, all_ids, probs, bi, bj, best_d)
+
+  @total true
+  local fn wt_group_dist(g1: List(Int), g2: List(Int), all_ids: List(Int), probs: Map(Int, Map(Int, Int))) -> Int = wt_l1(all_ids, g1, g2, Std.List.length(g1), Std.List.length(g2), probs, 0)
+
+  @total true
+  local fn wt_l1(ids: List(Int), g1: List(Int), g2: List(Int), s1: Int, s2: Int, probs: Map(Int, Map(Int, Int)), acc: Int) -> Int = match ids
+    [] ->
+      acc
+    [k | rest] ->
+      let p1: Int = wt_avg_prob(g1, k, probs, 0) / s1
+      let p2: Int = wt_avg_prob(g2, k, probs, 0) / s2
+      wt_l1(rest, g1, g2, s1, s2, probs, acc + wt_abs(p1 - p2))
+
+  @total true
+  local fn wt_avg_prob(group: List(Int), k: Int, probs: Map(Int, Map(Int, Int)), acc: Int) -> Int = match group
+    [] ->
+      acc
+    [u | rest] ->
+      let pu: Int = match Std.Map.fetch(probs, u)
+        None()  -> 0
+        Some(m) -> Std.Map.get_or(m, k, 0)
+      wt_avg_prob(rest, k, probs, acc + pu)
+
+  @total true
+  local fn wt_abs(x: Int) -> Int = pickup
+    x < 0 -> -x
+    else  -> x
+
+  @total true
+  local fn wt_groups_to_map(gs: List(List(Int)), cid: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match gs
+    []         -> acc
+    [g | rest] -> wt_groups_to_map(rest, cid + 1, assign_nodes(g, cid, acc))

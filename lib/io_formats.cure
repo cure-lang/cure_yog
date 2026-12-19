@@ -505,3 +505,224 @@ mod Yog.IO.Formats
           pickup
             b == 1 -> g6_apply_bits(rest, j, i + 1, n, add_edge(g, i, j, 1))
             else   -> g6_apply_bits(rest, j, i + 1, n, g)
+
+  # -- GEXF parser ------------------------------------------------------------
+  ## Parse a GEXF XML string produced by `to_gexf/1`.
+  fn from_gexf(text: String) -> Result(Graph, String) = gexf_walk(Std.String.lines(text), directed(), false)
+
+  local fn gexf_walk(lines: List(String), g: Graph, saw_gexf: Bool) -> Result(Graph, String) = match lines
+    [] ->
+      pickup
+        saw_gexf -> Ok(g)
+        else     -> Error("missing <gexf> element")
+    [line | rest] ->
+      let t: String = Std.String.trim(line)
+      pickup
+        Std.String.has_prefix(t, "<gexf>") ->
+          gexf_walk(rest, g, true)
+        Std.String.has_prefix(t, "<node ") ->
+          match extract_xml_attr(t, "id=\"")
+            None() ->
+              Error(s2("malformed GEXF node: ", t))
+            Some(s) ->
+              let id: Int = Std.String.to_int(s)
+              gexf_walk(rest, add_node(g, id, id), saw_gexf)
+        Std.String.has_prefix(t, "<edge ") ->
+          match extract_xml_attr(t, "source=\"")
+            None() ->
+              Error(s2("malformed GEXF edge: ", t))
+            Some(us) ->
+              match extract_xml_attr(t, "target=\"")
+                None() ->
+                  Error(s2("malformed GEXF edge: ", t))
+                Some(vs) ->
+                  let u: Int = Std.String.to_int(us)
+                  let v: Int = Std.String.to_int(vs)
+                  let w: Int = gexf_edge_w(t)
+                  gexf_walk(rest, add_edge(add_node(add_node(g, u, u), v, v), u, v, w), saw_gexf)
+        else ->
+          gexf_walk(rest, g, saw_gexf)
+
+  @total true
+  local fn gexf_edge_w(line: String) -> Int = match extract_xml_attr(line, "weight=\"")
+    None()  -> 1
+    Some(s) -> Std.String.to_int(s)
+
+  # -- JSON parser ------------------------------------------------------------
+  ## Parse a JSON string produced by `to_json/1`.
+  fn from_json(text: String) -> Result(Graph, String) =
+    let t: String = Std.String.trim(text)
+    pickup
+      not Std.String.has_prefix(t, "{\"kind\":\"") ->
+        Error("invalid yog JSON")
+      else ->
+        let base: Graph = json_kind_graph(t)
+        let g1: Graph = json_parse_nodes(t, base)
+        Ok(json_parse_edges(t, g1))
+
+  @total true
+  local fn json_kind_graph(t: String) -> Graph = pickup
+    Std.String.has_prefix(t, "{\"kind\":\"undirected\"") -> undirected()
+    else -> directed()
+
+  local fn json_parse_nodes(t: String, g: Graph) -> Graph = match Std.String.split_once(t, "\"nodes\":[")
+    None()     -> g
+    Some(pair) -> json_nodes_after(pair, g)
+
+  local fn json_nodes_after(pair: Tuple(String, String), g: Graph) -> Graph = match pair
+    %[_pre, after] ->
+      match Std.String.split_once(after, "]")
+        None()      -> g
+        Some(pair2) -> json_add_node_list(pair2, g)
+
+  local fn json_add_node_list(pair: Tuple(String, String), g: Graph) -> Graph = match pair
+    %[body, _rest] -> json_add_node_tokens(Std.String.split_on(body, ','), g)
+
+  local fn json_add_node_tokens(toks: List(String), g: Graph) -> Graph = match toks
+    [] ->
+      g
+    [tok | rest] ->
+      match Std.String.trim(tok)
+        "" ->
+          json_add_node_tokens(rest, g)
+        s ->
+          let id: Int = Std.String.to_int(s)
+          json_add_node_tokens(rest, add_node(g, id, id))
+
+  local fn json_parse_edges(t: String, g: Graph) -> Graph = match Std.String.split_once(t, "\"edges\":[")
+    None()     -> g
+    Some(pair) -> json_edges_after(pair, g)
+
+  local fn json_edges_after(pair: Tuple(String, String), g: Graph) -> Graph = match pair
+    %[_pre, after] -> json_walk_edge_objs(Std.String.split_all(after, "{\"from\":"), g)
+
+  local fn json_walk_edge_objs(parts: List(String), g: Graph) -> Graph = match parts
+    []         -> g
+    [_ | objs] -> json_parse_edge_objs(objs, g)
+
+  local fn json_parse_edge_objs(objs: List(String), g: Graph) -> Graph = match objs
+    []           -> g
+    [obj | rest] -> json_parse_edge_objs(rest, json_parse_one_edge(obj, g))
+
+  local fn json_parse_one_edge(obj: String, g: Graph) -> Graph = match Std.String.split_once(obj, ",\"to\":")
+    None()   -> g
+    Some(p1) -> json_edge_p1(p1, g)
+
+  local fn json_edge_p1(p1: Tuple(String, String), g: Graph) -> Graph = match p1
+    %[from_s, rest1] ->
+      match Std.String.split_once(rest1, ",\"weight\":")
+        None()   -> g
+        Some(p2) -> json_edge_p2(Std.String.to_int(Std.String.trim(from_s)), p2, g)
+
+  local fn json_edge_p2(u: Int, p2: Tuple(String, String), g: Graph) -> Graph = match p2
+    %[to_s, rest2] ->
+      match Std.String.split_once(rest2, "}")
+        None()   -> g
+        Some(p3) -> json_edge_p3(u, Std.String.to_int(Std.String.trim(to_s)), p3, g)
+
+  local fn json_edge_p3(u: Int, v: Int, p3: Tuple(String, String), g: Graph) -> Graph = match p3
+    %[w_s, _tail] ->
+      let w: Int = Std.String.to_int(Std.String.trim(w_s))
+      add_edge(add_node(add_node(g, u, u), v, v), u, v, w)
+
+  # -- Sparse6 (compact sparse ASCII format) ----------------------------------
+  ## Encode an undirected graph on `0..n-1` (`n <= 62`) in Sparse6 format.
+  fn to_sparse6(g: Graph) -> String =
+    let n: Int = node_count(g)
+    let hdr_char: Char = Std.Char.from_valid_code_point(n + 63)
+    let k: Int = s6_bit_width(n - 1)
+    let bits: List(Int) = s6_encode_edges(g, 1, 0, n, 0, k, [])
+    let chars: List(Char) = [':', hdr_char | s6_pack_bits(Std.List.reverse(bits))]
+    Std.String.from_characters(chars)
+
+  local fn s6_bit_width(max_v: Int) -> Int = pickup
+    max_v <= 1 -> 1
+    else       -> 1 + s6_bit_width(max_v / 2)
+
+  local fn s6_encode_edges(g: Graph, j: Int, i: Int, n: Int, cur_v: Int, k: Int, acc: List(Int)) -> List(Int) = pickup
+    j >= n ->
+      acc
+    i >= j ->
+      s6_encode_edges(g, j + 1, 0, n, cur_v, k, acc)
+    else ->
+      match edge_weight(g, i, j)
+        None() ->
+          s6_encode_edges(g, j, i + 1, n, cur_v, k, acc)
+        Some(_) ->
+          pickup
+            j == cur_v ->
+              let acc1: List(Int) = s6_push_bits(i, k, [0 | acc])
+              s6_encode_edges(g, j, i + 1, n, cur_v, k, acc1)
+            j == cur_v + 1 ->
+              let acc1: List(Int) = s6_push_bits(i, k, [1 | acc])
+              s6_encode_edges(g, j, i + 1, n, j, k, acc1)
+            else ->
+              let acc1: List(Int) = s6_push_bits(j, k, [1 | acc])
+              let acc2: List(Int) = s6_push_bits(i, k, [0 | acc1])
+              s6_encode_edges(g, j, i + 1, n, j, k, acc2)
+
+  local fn s6_push_bits(val: Int, k: Int, acc: List(Int)) -> List(Int) = s6_push_bits_walk(val, k - 1, acc)
+
+  local fn s6_push_bits_walk(val: Int, shift: Int, acc: List(Int)) -> List(Int) = pickup
+    shift < 0 -> acc
+    else      -> s6_push_bits_walk(val, shift - 1, [val / s6_pow2(shift) % 2 | acc])
+
+  local fn s6_pow2(e: Int) -> Int = pickup
+    e <= 0 -> 1
+    else   -> 2 * s6_pow2(e - 1)
+
+  ## Sparse6 pads the final 6-bit group with 1-bits (unlike Graph6's 0-bits).
+  local fn s6_pack_bits(bits: List(Int)) -> List(Char) = match bits
+    [] -> []
+    _  -> s6_pack_chunk(bits, 0, 0)
+
+  local fn s6_pack_chunk(bits: List(Int), count: Int, val: Int) -> List(Char) = pickup
+    count == 6 ->
+      [Std.Char.from_valid_code_point(val + 63) | s6_pack_bits(bits)]
+    else ->
+      match bits
+        []         -> [Std.Char.from_valid_code_point(s6_pad_ones(val, 6 - count) + 63)]
+        [b | rest] -> s6_pack_chunk(rest, count + 1, val * 2 + b)
+
+  local fn s6_pad_ones(val: Int, rem: Int) -> Int = pickup
+    rem <= 0 -> val
+    else     -> s6_pad_ones(val * 2 + 1, rem - 1)
+
+  ## Decode a Sparse6 string (`n <= 62`) into an undirected graph on `0..n-1`.
+  fn from_sparse6(text: String) -> Result(Graph, String) = match Std.String.characters(Std.String.trim(text))
+    [':', hdr | rest] ->
+      let n: Int = Std.Char.code_point(hdr) - 63
+      pickup
+        n < 0 or n > 62 ->
+          Error("unsupported sparse6 node count")
+        else ->
+          let k: Int = s6_bit_width(n - 1)
+          let bits: List(Int) = g6_unpack_chars(rest)
+          Ok(s6_decode_bits(bits, k, n, 0, add_0_to_n_undirected(0, n, undirected())))
+    _ ->
+      Error("invalid sparse6 string")
+
+  local fn s6_decode_bits(bits: List(Int), k: Int, n: Int, cur_v: Int, g: Graph) -> Graph = match bits
+    [] ->
+      g
+    [b | rest] ->
+      pickup
+        Std.List.length(rest) < k -> g
+        else                      -> s6_decode_step(b, s6_take_int(rest, k, 0), k, n, cur_v, g)
+
+  local fn s6_take_int(bits: List(Int), k: Int, acc: Int) -> Tuple(Int, List(Int)) = pickup
+    k <= 0 ->
+      %[acc, bits]
+    else ->
+      match bits
+        []         -> %[acc, []]
+        [b | rest] -> s6_take_int(rest, k - 1, acc * 2 + b)
+
+  local fn s6_decode_step(b: Int, pair: Tuple(Int, List(Int)), k: Int, n: Int, cur_v: Int, g: Graph) -> Graph = match pair
+    %[x, rest] ->
+      let v: Int = cur_v + b
+      pickup
+        v >= n -> g
+        x >= n -> g
+        x > v  -> s6_decode_bits(rest, k, n, x, g)
+        else   -> s6_decode_bits(rest, k, n, v, add_edge(g, x, v, 1))

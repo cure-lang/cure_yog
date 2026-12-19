@@ -91,3 +91,32 @@ mod Yog.IO.FormatsTest
   fn test_graph6_empty_error() -> Unit = match from_graph6("")
     Ok(_)    -> Std.Test.assert(false)
     Error(_) -> Std.Test.assert(true)
+
+  fn test_gexf_roundtrip() -> Unit = match from_gexf(to_gexf(sample_dag()))
+    Ok(g) ->
+      Std.Test.assert_eq(node_count(g), 3)
+      Std.Test.assert_eq(edge_count(g), 2)
+      Std.Test.assert_eq(edge_weight(g, 0, 1), Some(3))
+    Error(_) ->
+      Std.Test.assert(false)
+
+  fn test_json_roundtrip() -> Unit = match from_json(to_json(sample_dag()))
+    Ok(g) ->
+      Std.Test.assert_eq(node_count(g), 3)
+      Std.Test.assert_eq(edge_count(g), 2)
+      Std.Test.assert_eq(edge_weight(g, 1, 2), Some(5))
+    Error(_) ->
+      Std.Test.assert(false)
+
+  fn test_sparse6_roundtrip_path4() -> Unit =
+    let p4 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 3, 1)
+    match from_sparse6(to_sparse6(p4))
+      Ok(g) ->
+        Std.Test.assert_eq(node_count(g), 4)
+        Std.Test.assert_eq(edge_count(g), 6)
+      Error(_) ->
+        Std.Test.assert(false)
+
+  fn test_sparse6_invalid_error() -> Unit = match from_sparse6("not_sparse6")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)
