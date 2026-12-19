@@ -34,15 +34,15 @@ mod Yog.Centrality
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.Traversal
-  use Yog.Pathfinding
+  use Yog.{Graph, Traversal, Pathfinding}
 
   # -- Degree centrality ------------------------------------------------------
-  ## The degree of every node: how many edges touch it.
-  ##
-  ## For a directed graph this counts out-edges only — the in-degree is
-  ## available through `in_degree/2`.
+  ###
+  The degree of every node: how many edges touch it.
+
+  For a directed graph this counts out-edges only — the in-degree is
+  available through `in_degree/2`.
+  ###
   @total true
   fn degree_centrality(g: Graph) -> Map(Int, Int) = degree_all(Std.Map.keys(g.nodes), g, no_int_map())
 
@@ -65,13 +65,15 @@ mod Yog.Centrality
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
   # -- Closeness centrality ---------------------------------------------------
-  ## Closeness centrality for every node.
-  ##
-  ## `(reachable - 1) / total_distance` — the inverse of the mean distance to
-  ## every other reachable node. A node that reaches nothing has closeness 0.
-  ##
-  ## Distances come from an unweighted BFS, so this treats every edge as
-  ## weight 1.
+  ###
+  Closeness centrality for every node.
+
+  `(reachable - 1) / total_distance` — the inverse of the mean distance to
+  every other reachable node. A node that reaches nothing has closeness 0.
+
+  Distances come from an unweighted BFS, so this treats every edge as
+  weight 1.
+  ###
   fn closeness_centrality(g: Graph) -> Map(Int, Int) = closeness_all(Std.Map.keys(g.nodes), g, no_int_map())
 
   ## Compute closeness for each node in turn.
@@ -79,17 +81,19 @@ mod Yog.Centrality
     []          -> acc
     [id | rest] -> closeness_all(rest, g, Std.Map.put(acc, id, closeness_of(g, id)))
 
-  ## The closeness of one node.
-  ##
-  ## Scaled by 1000 and integer-divided so the result stays an `Int` — Cure's
-  ## map values here are monomorphic, and a float would need a second map type.
+  ###
+  The closeness of one node.
+
+  Scaled by 1000 and integer-divided so the result stays an `Int` — Cure's
+  map values here are monomorphic, and a float would need a second map type.
+  ###
   local fn closeness_of(g: Graph, id: Int) -> Int =
     let dists: Map(Int, Int) = unweighted_distances(g, id)
     let reachable = Std.Map.size(dists)
     let total = sum_values(Std.Map.entries(dists))
-    match total == 0
-      true  -> 0
-      false -> (reachable - 1) * 1000 / total
+    pickup
+      total == 0 -> 0
+      else       -> (reachable - 1) * 1000 / total
 
   ## The sum of the values in a list of `{key, value}` entries.
   @total true
@@ -105,12 +109,14 @@ mod Yog.Centrality
         %[_k, v] -> sum_walk(rest, acc + v)
 
   # -- Betweenness centrality -------------------------------------------------
-  ## Betweenness centrality for every node.
-  ##
-  ## For each source, run a BFS and count, for every node, how many shortest
-  ## paths from the source pass through it. Summed over all sources.
-  ##
-  ## Scaled by 1000 to stay in `Int` — see `closeness_of` for the same reason.
+  ###
+  Betweenness centrality for every node.
+
+  For each source, run a BFS and count, for every node, how many shortest
+  paths from the source pass through it. Summed over all sources.
+
+  Scaled by 1000 to stay in `Int` — see `closeness_of` for the same reason.
+  ###
   fn betweenness_centrality(g: Graph) -> Map(Int, Int) = betweenness_all(Std.Map.keys(g.nodes), g, no_int_map())
 
   ## Accumulate betweenness over every source.
@@ -118,10 +124,12 @@ mod Yog.Centrality
     []         -> acc
     [s | rest] -> betweenness_all(rest, g, add_counts(acc, betweenness_from(g, s)))
 
-  ## The betweenness contribution of one source.
-  ##
-  ## Runs a BFS from `s`, then for every other node counts the shortest paths
-  ## that pass through it.
+  ###
+  The betweenness contribution of one source.
+
+  Runs a BFS from `s`, then for every other node counts the shortest paths
+  that pass through it.
+  ###
   local fn betweenness_from(g: Graph, s: Int) -> Map(Int, Int) =
     let dists = unweighted_distances(g, s)
     count_through(Std.Map.keys(dists), g, s, dists, no_int_map())
@@ -131,22 +139,26 @@ mod Yog.Centrality
     [] ->
       acc
     [v | rest] ->
-      match v == s
-        true  -> count_through(rest, g, s, dists, acc)
-        false -> count_through(rest, g, s, dists, Std.Map.put(acc, v, paths_through(g, s, v, dists)))
+      pickup
+        v == s -> count_through(rest, g, s, dists, acc)
+        else   -> count_through(rest, g, s, dists, Std.Map.put(acc, v, paths_through(g, s, v, dists)))
 
-  ## How many shortest paths from `s` to `v` pass through `v`'s predecessors.
-  ##
-  ## A node `v` lies on a shortest path from `s` to `t` exactly when
-  ## `dist[s][v] + dist[v][t] == dist[s][t]`. Counting the `t` for which that
-  ## holds gives the contribution.
+  ###
+  How many shortest paths from `s` to `v` pass through `v`'s predecessors.
+
+  A node `v` lies on a shortest path from `s` to `t` exactly when
+  `dist[s][v] + dist[v][t] == dist[s][t]`. Counting the `t` for which that
+  holds gives the contribution.
+  ###
   local fn paths_through(g: Graph, s: Int, v: Int, dists: Map(Int, Int)) -> Int = count_targets(Std.Map.keys(dists), g, s, v, dists, 0)
 
-  ## Walk the candidate targets, counting those whose shortest path goes
-  ## through `v`.
-  ##
-  ## Runtime-only: it calls `via_v` -> `distance_through` ->
-  ## `unweighted_distances`, which are partial.
+  ###
+  Walk the candidate targets, counting those whose shortest path goes
+  through `v`.
+
+  Runtime-only: it calls `via_v` -> `distance_through` ->
+  `unweighted_distances`, which are partial.
+  ###
   local fn count_targets(ids: List(Int), g: Graph, s: Int, v: Int, dists: Map(Int, Int), acc: Int) -> Int = match ids
     [] ->
       acc
@@ -155,9 +167,9 @@ mod Yog.Centrality
         true ->
           count_targets(rest, g, s, v, dists, acc)
         false ->
-          match t == s
-            true  -> count_targets(rest, g, s, v, dists, acc)
-            false -> count_targets(rest, g, s, v, dists, acc + via_v(g, s, v, t, dists))
+          pickup
+            t == s -> count_targets(rest, g, s, v, dists, acc)
+            else   -> count_targets(rest, g, s, v, dists, acc + via_v(g, s, v, t, dists))
 
   ## `1` when the shortest path `s -> t` passes through `v`, else `0`.
   local fn via_v(g: Graph, s: Int, v: Int, t: Int, dists_s: Map(Int, Int)) -> Int = match Std.Map.fetch(dists_s, v)
@@ -168,9 +180,9 @@ mod Yog.Centrality
         None() ->
           0
         Some(dst) ->
-          match distance_through(g, v, t) + dsv == dst
-            true  -> 1
-            false -> 0
+          pickup
+            distance_through(g, v, t) + dsv == dst -> 1
+            else                                   -> 0
 
   ## The shortest distance from `v` to `t`, or a large sentinel when
   ## unreachable.
@@ -192,14 +204,16 @@ mod Yog.Centrality
         %[k, v] -> add_entries(rest, Std.Map.put(a, k, Std.Map.get_or(a, k, 0) + v))
 
   # -- PageRank ---------------------------------------------------------------
-  ## PageRank for every node.
-  ##
-  ## Power iteration: start with a uniform distribution, then repeatedly
-  ## distribute each node's rank evenly among its out-neighbors, with a damping
-  ## factor. Dangling nodes (no out-edges) redistribute their rank across all
-  ## nodes, so the total stays 1.
-  ##
-  ## Scaled by a million to stay in `Int` — the rank vector is `Map(Int, Int)`.
+  ###
+  PageRank for every node.
+
+  Power iteration: start with a uniform distribution, then repeatedly
+  distribute each node's rank evenly among its out-neighbors, with a damping
+  factor. Dangling nodes (no out-edges) redistribute their rank across all
+  nodes, so the total stays 1.
+
+  Scaled by a million to stay in `Int` — the rank vector is `Map(Int, Int)`.
+  ###
   fn pagerank(g: Graph) -> Map(Int, Int) = pagerank_iter(g, initial_rank(g), 20)
 
   ## The uniform starting distribution, scaled by a million.
@@ -208,9 +222,9 @@ mod Yog.Centrality
 
   ## `n` when `n > 0`, else `1` — avoids dividing by zero on an empty graph.
   @total true
-  local fn max_one(n: Int) -> Int = match n < 1
-    true  -> 1
-    false -> n
+  local fn max_one(n: Int) -> Int = pickup
+    n < 1 -> 1
+    else  -> n
 
   ## Give every id the same rank.
   @total true
@@ -223,24 +237,28 @@ mod Yog.Centrality
     0 -> ranks
     _ -> pagerank_iter(g, pagerank_step(g, ranks), n - 1)
 
-  ## One PageRank update.
-  ##
-  ## Each node sends `d * rank / out_degree` to each out-neighbor; the leftover
-  ## `(1 - d)` is spread evenly. Dangling nodes send their whole `d * rank`
-  ## to every node.
-  ##
-  ## `base` and `seeded` are passed to `pagerank_seed` as parameters rather
-  ## than bound with `let`: Cure's `let` is substitution-based, so a
-  ## `let`-bound map used inside the recursive `distribute` would be
-  ## re-evaluated at each use.
+  ###
+  One PageRank update.
+
+  Each node sends `d * rank / out_degree` to each out-neighbor; the leftover
+  `(1 - d)` is spread evenly. Dangling nodes send their whole `d * rank`
+  to every node.
+
+  `base` and `seeded` are passed to `pagerank_seed` as parameters rather
+  than bound with `let`: Cure's `let` is substitution-based, so a
+  `let`-bound map used inside the recursive `distribute` would be
+  re-evaluated at each use.
+  ###
   local fn pagerank_step(g: Graph, ranks: Map(Int, Int)) -> Map(Int, Int) = pagerank_seed(g, ranks, base_share(Std.Map.size(ranks)))
 
   ## Seed every node with the base share, then distribute.
   local fn pagerank_seed(g: Graph, ranks: Map(Int, Int), base: Int) -> Map(Int, Int) = distribute(Std.Map.keys(ranks), g, ranks, spread(Std.Map.keys(ranks), base, no_int_map()))
 
-  ## The `(1 - d) / n` share every node gets, scaled by a million.
-  ##
-  ## With damping `d = 0.85`: `(1 - 0.85) / n * 1000000 = 150000 / n`.
+  ###
+  The `(1 - d) / n` share every node gets, scaled by a million.
+
+  With damping `d = 0.85`: `(1 - 0.85) / n * 1000000 = 150000 / n`.
+  ###
   @total true
   local fn base_share(n: Int) -> Int = 150000 / max_one(n)
 
@@ -249,21 +267,25 @@ mod Yog.Centrality
     []          -> acc
     [id | rest] -> distribute(rest, g, ranks, send_rank(g, id, ranks, acc))
 
-  ## Send one node's rank to its out-neighbors, or to everyone if dangling.
-  ##
-  ## `share` and `nbrs` are passed to `send_share` as parameters rather than
-  ## bound with `let` — each is used twice, and a `let` binding would be
-  ## substituted (and re-evaluated) at every use.
+  ###
+  Send one node's rank to its out-neighbors, or to everyone if dangling.
+
+  `share` and `nbrs` are passed to `send_share` as parameters rather than
+  bound with `let` — each is used twice, and a `let` binding would be
+  substituted (and re-evaluated) at every use.
+  ###
   local fn send_rank(g: Graph, id: Int, ranks: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = send_share(Std.Map.keys(ranks), damped(Std.Map.get_or(ranks, id, 0)), Std.Map.keys(neighbors(g, id)), acc)
 
-  ## Give `share` to each neighbor, or to everyone when there are none.
-  ##
-  ## The dangling case must *add* to each node's rank (`give_each`), not
-  ## `spread` over it — `spread` overwrites, which wiped the accumulated rank
-  ## and left every node at zero.
-  local fn send_share(all: List(Int), share: Int, nbrs: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match Std.List.length(nbrs) == 0
-    true  -> give_each(all, share / max_one(Std.List.length(all)), acc)
-    false -> give_each(nbrs, share / Std.List.length(nbrs), acc)
+  ###
+  Give `share` to each neighbor, or to everyone when there are none.
+
+  The dangling case must *add* to each node's rank (`give_each`), not
+  `spread` over it — `spread` overwrites, which wiped the accumulated rank
+  and left every node at zero.
+  ###
+  local fn send_share(all: List(Int), share: Int, nbrs: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = pickup
+    Std.List.length(nbrs) == 0 -> give_each(all, share / max_one(Std.List.length(all)), acc)
+    else                       -> give_each(nbrs, share / Std.List.length(nbrs), acc)
 
   ## `85%` of a rank — the damping factor, scaled.
   @total true
@@ -276,13 +298,15 @@ mod Yog.Centrality
     [id | rest] -> give_each(rest, amount, Std.Map.put(acc, id, Std.Map.get_or(acc, id, 0) + amount))
 
   # -- HITS -------------------------------------------------------------------
-  ## Hub and authority scores for every node.
-  ##
-  ## Power iteration: an authority is a node many good hubs point at; a hub is
-  ## a node pointing at many good authorities. Alternates the two updates.
-  ##
-  ## Returns `%[hubs, authorities]`, each a `Map(Int, Int)` scaled by a
-  ## million.
+  ###
+  Hub and authority scores for every node.
+
+  Power iteration: an authority is a node many good hubs point at; a hub is
+  a node pointing at many good authorities. Alternates the two updates.
+
+  Returns `%[hubs, authorities]`, each a `Map(Int, Int)` scaled by a
+  million.
+  ###
   fn hits(g: Graph) -> Tuple(Map(Int, Int), Map(Int, Int)) = hits_iter(g, initial_rank(g), initial_rank(g), 20)
 
   ## Iterate the hub/authority update `n` times.
@@ -371,9 +395,11 @@ mod Yog.Centrality
       normalize_scores(rest, raw, total, Std.Map.put(acc, v, Std.Map.get_or(raw, v, 0) * 1000000 / total))
 
   # -- Katz centrality --------------------------------------------------------
-  ## Katz centrality via power iteration: `x(t+1) = alpha * A^T x(t) + beta`.
-  ## `alpha_milli` is the attenuation factor scaled by 1000 (e.g. `100` for 0.1).
-  ## Base `beta` is `1000`.
+  ###
+  Katz centrality via power iteration: `x(t+1) = alpha * A^T x(t) + beta`.
+  `alpha_milli` is the attenuation factor scaled by 1000 (e.g. `100` for 0.1).
+  Base `beta` is `1000`.
+  ###
   fn katz_centrality(g: Graph, alpha_milli: Int, iterations: Int) -> Map(Int, Int) =
     let ids: List(Int) = node_ids(g)
     katz_iter(g, ids, eigen_seed(ids, 1000, no_int_map()), alpha_milli, iterations)

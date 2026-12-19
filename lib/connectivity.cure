@@ -29,13 +29,14 @@ mod Yog.Connectivity
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.Traversal
+  use Yog.{Graph, Traversal}
 
   # -- Connected components ---------------------------------------------------
-  ## The connected components of `g`, ignoring edge direction.
-  ##
-  ## Each component is a `List(Int)`. The components partition the node set.
+  ###
+  The connected components of `g`, ignoring edge direction.
+
+  Each component is a `List(Int)`. The components partition the node set.
+  ###
   fn connected_components(g: Graph) -> List(List(Int)) = cc_loop(g, Std.Map.keys(g.nodes), no_bool_map(), [])
 
   ## Walk the node list, starting a BFS from each unvisited node.
@@ -61,64 +62,76 @@ mod Yog.Connectivity
     [id | rest] -> mark_all(rest, Std.Map.put(seen, id, true))
 
   # -- Kosaraju SCC -----------------------------------------------------------
-  ## Strongly connected components via Kosaraju's two-pass algorithm.
-  ##
-  ## 1. DFS the graph, recording each node on *finish* (post-order).
-  ## 2. DFS the transpose in reverse finish order; each tree is one component.
-  ##
-  ## The transpose is O(1) — two field assignments — which is what makes the
-  ## second pass cheap.
-  ##
-  ## The finish order must be a genuine DFS post-order. Marking visited with
-  ## `bfs` (the obvious shortcut) gives a BFS order instead, and the second
-  ## pass then produces the wrong components.
+  ###
+  Strongly connected components via Kosaraju's two-pass algorithm.
+
+  1. DFS the graph, recording each node on *finish* (post-order).
+  2. DFS the transpose in reverse finish order; each tree is one component.
+
+  The transpose is O(1) — two field assignments — which is what makes the
+  second pass cheap.
+
+  The finish order must be a genuine DFS post-order. Marking visited with
+  `bfs` (the obvious shortcut) gives a BFS order instead, and the second
+  pass then produces the wrong components.
+  ###
   fn kosaraju(g: Graph) -> List(List(Int)) = kosaraju_with(g, transpose(g), finish_order(g, Std.Map.keys(g.nodes), no_bool_map(), []))
 
-  ## The two-pass driver, with the order and transpose passed as parameters.
-  ##
-  ## Parameters rather than `let` bindings: Cure's `let` is
-  ## substitution-based, so a `let`-bound value used inside a recursive call
-  ## is re-evaluated at each use.
+  ###
+  The two-pass driver, with the order and transpose passed as parameters.
+
+  Parameters rather than `let` bindings: Cure's `let` is
+  substitution-based, so a `let`-bound value used inside a recursive call
+  is re-evaluated at each use.
+  ###
   local fn kosaraju_with(g: Graph, gt: Graph, order: List(Int)) -> List(List(Int)) = kosaraju_loop(gt, order, no_bool_map(), [])
 
-  ## Pass 1: DFS every node, appending each on *finish*.
-  ##
-  ## `acc` is in finish order — post-order, so a node is appended only after
-  ## all its descendants. Pass 2 walks it in reverse.
-  ##
-  ## The DFS result is destructured by a `match`, not used twice through a
-  ## `let`: Cure's `let` is substitution-based, so `first_of(done)` and
-  ## `second_of(done)` would each re-run the whole DFS with different state.
+  ###
+  Pass 1: DFS every node, appending each on *finish*.
+
+  `acc` is in finish order — post-order, so a node is appended only after
+  all its descendants. Pass 2 walks it in reverse.
+
+  The DFS result is destructured by a `match`, not used twice through a
+  `let`: Cure's `let` is substitution-based, so `first_of(done)` and
+  `second_of(done)` would each re-run the whole DFS with different state.
+  ###
   local fn finish_order(g: Graph, nodes: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match nodes
     [] ->
       acc
     [v | rest] ->
-      match Std.Map.has_key(seen, v)
-        true  -> finish_order(g, rest, seen, acc)
-        false -> finish_after(g, rest, dfs_finish(g, v, seen, acc))
+      pickup
+        Std.Map.has_key(seen, v) -> finish_order(g, rest, seen, acc)
+        else                     -> finish_after(g, rest, dfs_finish(g, v, seen, acc))
 
-  ## Continue the walk with the DFS result as a *parameter*.
-  ##
-  ## A parameter is bound once; the same value read twice through a `let`
-  ## would be re-evaluated (Cure's `let` is substitution-based), re-running the
-  ## whole DFS. A tuple pattern in a `match` arm is not supported, so the pair
-  ## is destructured by `first_of`/`second_of` on the parameter.
+  ###
+  Continue the walk with the DFS result as a *parameter*.
+
+  A parameter is bound once; the same value read twice through a `let`
+  would be re-evaluated (Cure's `let` is substitution-based), re-running the
+  whole DFS. A tuple pattern in a `match` arm is not supported, so the pair
+  is destructured by `first_of`/`second_of` on the parameter.
+  ###
   local fn finish_after(g: Graph, rest: List(Int), done: Tuple(Map(Int, Bool), List(Int))) -> List(Int) = finish_order(g, rest, first_of(done), second_of(done))
 
-  ## DFS from `v`, returning `%[seen, finish_list]`.
-  ##
-  ## A node is marked on *entry* and appended to the finish list on *exit* —
-  ## the post-order Kosaraju needs. Returning only the `seen` map (the obvious
-  ## shortcut) loses the descendants' finish order, so pass 2 then sees only
-  ## the top-level nodes.
+  ###
+  DFS from `v`, returning `%[seen, finish_list]`.
+
+  A node is marked on *entry* and appended to the finish list on *exit* —
+  the post-order Kosaraju needs. Returning only the `seen` map (the obvious
+  shortcut) loses the descendants' finish order, so pass 2 then sees only
+  the top-level nodes.
+  ###
   local fn dfs_finish(g: Graph, v: Int, seen: Map(Int, Bool), acc: List(Int)) -> Tuple(Map(Int, Bool), List(Int)) =
     let marked = Std.Map.put(seen, v, true)
     dfs_finish_after(v, dfs_walk_finish(g, Std.Map.keys(neighbors(g, v)), marked, acc))
 
-  ## Append `v` to the finish list of a completed walk.
-  ##
-  ## `done` is a parameter (bound once), so `first_of`/`second_of` do not
-  ## re-run the walk.
+  ###
+  Append `v` to the finish list of a completed walk.
+
+  `done` is a parameter (bound once), so `first_of`/`second_of` do not
+  re-run the walk.
+  ###
   local fn dfs_finish_after(v: Int, done: Tuple(Map(Int, Bool), List(Int))) -> Tuple(Map(Int, Bool), List(Int)) = %[first_of(done), Std.List.append(second_of(done), [v])]
 
   ## Walk `v`'s neighbors, recursing into unvisited ones.
@@ -126,9 +139,9 @@ mod Yog.Connectivity
     [] ->
       %[seen, acc]
     [w | rest] ->
-      match Std.Map.has_key(seen, w)
-        true  -> dfs_walk_finish(g, rest, seen, acc)
-        false -> dfs_walk_after(g, rest, dfs_finish(g, w, seen, acc))
+      pickup
+        Std.Map.has_key(seen, w) -> dfs_walk_finish(g, rest, seen, acc)
+        else                     -> dfs_walk_after(g, rest, dfs_finish(g, w, seen, acc))
 
   ## Continue the neighbor walk with the DFS result as a parameter.
   local fn dfs_walk_after(g: Graph, rest: List(Int), done: Tuple(Map(Int, Bool), List(Int))) -> Tuple(Map(Int, Bool), List(Int)) = dfs_walk_finish(g, rest, first_of(done), second_of(done))
@@ -143,21 +156,25 @@ mod Yog.Connectivity
   local fn second_of(p: Tuple(Map(Int, Bool), List(Int))) -> List(Int) = match p
     %[_s, f] -> f
 
-  ## Pass 2: walk the finish order in *decreasing* finish time.
-  ##
-  ## `finish_order` appends each node after its DFS completes, so its list is
-  ## in *ascending* finish time — the first element finished earliest. Kosaraju
-  ## wants decreasing, so the list is used as-is (no reverse). Reversing it
-  ## (the obvious move) puts the earliest-finishing node first, whose transpose
-  ## BFS then swallows the whole graph and merges every component.
+  ###
+  Pass 2: walk the finish order in *decreasing* finish time.
+
+  `finish_order` appends each node after its DFS completes, so its list is
+  in *ascending* finish time — the first element finished earliest. Kosaraju
+  wants decreasing, so the list is used as-is (no reverse). Reversing it
+  (the obvious move) puts the earliest-finishing node first, whose transpose
+  BFS then swallows the whole graph and merges every component.
+  ###
   local fn kosaraju_loop(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = kosaraju_walk(gt, Std.List.reverse(order), seen, acc)
 
-  ## Walk the reversed finish order.
-  ##
-  ## The BFS must be restricted to *unvisited* nodes: `bfs(gt, v)` alone walks
-  ## the whole reachable set, so a component would swallow nodes already
-  ## assigned to an earlier one — the count still comes out right but the
-  ## components overlap.
+  ###
+  Walk the reversed finish order.
+
+  The BFS must be restricted to *unvisited* nodes: `bfs(gt, v)` alone walks
+  the whole reachable set, so a component would swallow nodes already
+  assigned to an earlier one — the count still comes out right but the
+  components overlap.
+  ###
   local fn kosaraju_walk(gt: Graph, order: List(Int), seen: Map(Int, Bool), acc: List(List(Int))) -> List(List(Int)) = match order
     [] ->
       acc
@@ -179,16 +196,18 @@ mod Yog.Connectivity
     [] ->
       Std.List.reverse(acc)
     [id | rest] ->
-      match Std.Map.has_key(seen, id)
-        true  -> keep_unseen_ids(rest, seen, acc)
-        false -> keep_unseen_ids(rest, seen, [id | acc])
+      pickup
+        Std.Map.has_key(seen, id) -> keep_unseen_ids(rest, seen, acc)
+        else                      -> keep_unseen_ids(rest, seen, [id | acc])
 
   # -- Bridges ----------------------------------------------------------------
-  ## The bridge edges of `g` as `%[from, to]` pairs.
-  ##
-  ## A bridge is an edge whose removal increases the number of connected
-  ## components. Found by one DFS: edge `(u, v)` is a bridge when `low[v] >
-  ## disc[u]`.
+  ###
+  The bridge edges of `g` as `%[from, to]` pairs.
+
+  A bridge is an edge whose removal increases the number of connected
+  components. Found by one DFS: edge `(u, v)` is a bridge when `low[v] >
+  disc[u]`.
+  ###
   fn bridges(g: Graph) -> List(Tuple(Int, Int)) =
     let st = bridge_start(g)
     let st2 = bridge_dfs_all(g, Std.Map.keys(g.nodes), st)
@@ -214,9 +233,9 @@ mod Yog.Connectivity
     [] ->
       st
     [v | rest] ->
-      match Std.Map.has_key(st.disc, v)
-        true  -> bridge_dfs_all(g, rest, st)
-        false -> bridge_dfs_all(g, rest, bridge_dfs(g, v, -1, st))
+      pickup
+        Std.Map.has_key(st.disc, v) -> bridge_dfs_all(g, rest, st)
+        else                        -> bridge_dfs_all(g, rest, bridge_dfs(g, v, -1, st))
 
   ## DFS from `v`, with `parent` as its DFS parent.
   local fn bridge_dfs(g: Graph, v: Int, parent: Int, st: BridgeState) -> BridgeState =
@@ -232,41 +251,51 @@ mod Yog.Connectivity
     [] ->
       st
     [w | rest] ->
-      match Std.Map.has_key(st.disc, w)
-        true  -> bridge_children(g, v, parent, rest, bridge_back(v, w, parent, st))
-        false -> bridge_children(g, v, parent, rest, bridge_tree(g, v, w, st))
+      pickup
+        Std.Map.has_key(st.disc, w) ->
+          bridge_children(g, v, parent, rest, bridge_back(v, w, parent, st))
+        else ->
+          bridge_children(g, v, parent, rest, bridge_tree(g, v, w, st))
 
-  ## A back-edge to an already-visited node: lower `v`'s lowlink.
-  ##
-  ## The edge back to `v`'s DFS parent is skipped — it is the tree edge that
-  ## discovered `v`, not a back-edge. Comparing `w` against `disc[v]` (the
-  ## obvious mistake) compares a node id to a discovery *time*, which is
-  ## meaningless and made every path edge look like a bridge.
+  ###
+  A back-edge to an already-visited node: lower `v`'s lowlink.
+
+  The edge back to `v`'s DFS parent is skipped — it is the tree edge that
+  discovered `v`, not a back-edge. Comparing `w` against `disc[v]` (the
+  obvious mistake) compares a node id to a discovery *time*, which is
+  meaningless and made every path edge look like a bridge.
+  ###
   @total true
-  local fn bridge_back(v: Int, w: Int, parent: Int, st: BridgeState) -> BridgeState = match w == parent
-    true  -> st
-    false -> lower_low(v, Std.Map.get_or(st.disc, w, 0), st)
+  local fn bridge_back(v: Int, w: Int, parent: Int, st: BridgeState) -> BridgeState = pickup
+    w == parent -> st
+    else        -> lower_low(v, Std.Map.get_or(st.disc, w, 0), st)
 
   ## A tree edge to an unvisited node: recurse, then check for a bridge.
   local fn bridge_tree(g: Graph, v: Int, w: Int, st: BridgeState) -> BridgeState =
     let st = bridge_dfs(g, w, v, st)
     let st = lower_low(v, Std.Map.get_or(st.low, w, 0), st)
-    match Std.Map.get_or(st.low, w, 0) > Std.Map.get_or(st.disc, v, 0)
-      true  -> BridgeState{st | found: [%[v, w] | st.found]}
-      false -> st
+    pickup
+      Std.Map.get_or(st.low, w, 0) > Std.Map.get_or(st.disc, v, 0) ->
+        BridgeState{st | found: [%[v, w] | st.found]}
+      else ->
+        st
 
   ## Lower `v`'s lowlink to `candidate` when that is smaller.
   @total true
-  local fn lower_low(v: Int, candidate: Int, st: BridgeState) -> BridgeState = match candidate < Std.Map.get_or(st.low, v, 0)
-    true  -> BridgeState{st | low: Std.Map.put(st.low, v, candidate)}
-    false -> st
+  local fn lower_low(v: Int, candidate: Int, st: BridgeState) -> BridgeState = pickup
+    candidate < Std.Map.get_or(st.low, v, 0) ->
+      BridgeState{st | low: Std.Map.put(st.low, v, candidate)}
+    else ->
+      st
 
   # -- Articulation points ----------------------------------------------------
-  ## The articulation points of `g`.
-  ##
-  ## A node is an articulation point when removing it increases the number of
-  ## connected components. Found by the same DFS as bridges: `u` is an
-  ## articulation point when some child `v` has `low[v] >= disc[u]`.
+  ###
+  The articulation points of `g`.
+
+  A node is an articulation point when removing it increases the number of
+  connected components. Found by the same DFS as bridges: `u` is an
+  articulation point when some child `v` has `low[v] >= disc[u]`.
+  ###
   fn articulation_points(g: Graph) -> List(Int) =
     let st = ap_start(g)
     let st2 = ap_dfs_all(g, Std.Map.keys(g.nodes), st)
@@ -288,40 +317,44 @@ mod Yog.Connectivity
     [] ->
       st
     [v | rest] ->
-      match Std.Map.has_key(st.disc, v)
-        true  -> ap_dfs_all(g, rest, st)
-        false -> ap_dfs_all(g, rest, ap_dfs(g, v, -1, st))
+      pickup
+        Std.Map.has_key(st.disc, v) -> ap_dfs_all(g, rest, st)
+        else                        -> ap_dfs_all(g, rest, ap_dfs(g, v, -1, st))
 
-  ## DFS from `v`, with `parent` as its DFS parent (-1 for a root).
-  ##
-  ## `v` is a DFS root when `parent < 0`, so the root rule applies: a root is
-  ## an articulation point only when it has **more than one** DFS child. The
-  ## non-root rule (`low[w] >= disc[v]`) would mark every root with any child,
-  ## which is why a triangle reported all three nodes.
-  ##
-  ## `kids` counts how many times the DFS actually recursed from `v` — that is
-  ## the direct-child count. Counting neighbors with `disc[w] > disc[v]` (the
-  ## obvious shortcut) counts *descendants*, so a triangle's root looked like
-  ## it had two children.
+  ###
+  DFS from `v`, with `parent` as its DFS parent (-1 for a root).
+
+  `v` is a DFS root when `parent < 0`, so the root rule applies: a root is
+  an articulation point only when it has **more than one** DFS child. The
+  non-root rule (`low[w] >= disc[v]`) would mark every root with any child,
+  which is why a triangle reported all three nodes.
+
+  `kids` counts how many times the DFS actually recursed from `v` — that is
+  the direct-child count. Counting neighbors with `disc[w] > disc[v]` (the
+  obvious shortcut) counts *descendants*, so a triangle's root looked like
+  it had two children.
+  ###
   local fn ap_dfs(g: Graph, v: Int, parent: Int, st: ApState) -> ApState =
     let entered = ap_enter(v, st)
     ap_dfs_after(v, parent, ap_children(g, v, parent, Std.Map.keys(neighbors(g, v)), entered, 0))
 
-  ## Apply the root rule with the child count from the `%[state, kids]` pair.
-  ##
-  ## `counted` is a parameter (bound once), so `first_of`/`second_of` do not
-  ## re-run the neighbor walk.
+  ###
+  Apply the root rule with the child count from the `%[state, kids]` pair.
+
+  `counted` is a parameter (bound once), so `first_of`/`second_of` do not
+  re-run the neighbor walk.
+  ###
   local fn ap_dfs_after(v: Int, parent: Int, counted: Tuple(ApState, Int)) -> ApState =
     let after = first_of(counted)
-    match parent < 0
-      true  -> ap_root_check(v, second_of(counted), after)
-      false -> after
+    pickup
+      parent < 0 -> ap_root_check(v, second_of(counted), after)
+      else       -> after
 
   ## Apply the root rule: mark `v` when it has more than one DFS child.
   @total true
-  local fn ap_root_check(v: Int, kids: Int, st: ApState) -> ApState = match kids > 1
-    true  -> ap_mark(v, st)
-    false -> st
+  local fn ap_root_check(v: Int, kids: Int, st: ApState) -> ApState = pickup
+    kids > 1 -> ap_mark(v, st)
+    else     -> st
 
   ## The state from a `%[state, kids]` pair.
   @total true
@@ -337,59 +370,69 @@ mod Yog.Connectivity
   @total true
   local fn ap_enter(v: Int, st: ApState) -> ApState = ApState{st | timer: st.timer + 1, disc: Std.Map.put(st.disc, v, st.timer), low: Std.Map.put(st.low, v, st.timer)}
 
-  ## Walk `v`'s neighbors, counting children.
-  ##
-  ## Returns `%[state, kids]` so the caller can apply the root rule with the
-  ## real direct-child count.
+  ###
+  Walk `v`'s neighbors, counting children.
+
+  Returns `%[state, kids]` so the caller can apply the root rule with the
+  real direct-child count.
+  ###
   local fn ap_children(g: Graph, v: Int, parent: Int, nbrs: List(Int), st: ApState, kids: Int) -> Tuple(ApState, Int) = match nbrs
     [] ->
       %[st, kids]
     [w | rest] ->
-      match Std.Map.has_key(st.disc, w)
-        true  -> ap_children(g, v, parent, rest, ap_back(v, w, parent, st), kids)
-        false -> ap_children(g, v, parent, rest, ap_tree(g, v, w, parent < 0, st), kids + 1)
+      pickup
+        Std.Map.has_key(st.disc, w) ->
+          ap_children(g, v, parent, rest, ap_back(v, w, parent, st), kids)
+        else ->
+          ap_children(g, v, parent, rest, ap_tree(g, v, w, parent < 0, st), kids + 1)
 
-  ## A back-edge: lower `v`'s lowlink.
-  ##
-  ## The edge back to `v`'s DFS parent is skipped — it is the tree edge that
-  ## discovered `v`, not a back-edge. Comparing `w` against `disc[v]` compares
-  ## a node id to a discovery *time*.
+  ###
+  A back-edge: lower `v`'s lowlink.
+
+  The edge back to `v`'s DFS parent is skipped — it is the tree edge that
+  discovered `v`, not a back-edge. Comparing `w` against `disc[v]` compares
+  a node id to a discovery *time*.
+  ###
   @total true
-  local fn ap_back(v: Int, w: Int, parent: Int, st: ApState) -> ApState = match w == parent
-    true  -> st
-    false -> ap_lower(v, Std.Map.get_or(st.disc, w, 0), st)
+  local fn ap_back(v: Int, w: Int, parent: Int, st: ApState) -> ApState = pickup
+    w == parent -> st
+    else        -> ap_lower(v, Std.Map.get_or(st.disc, w, 0), st)
 
-  ## A tree edge: recurse, then mark `v` as an articulation point when the
-  ## child's lowlink does not rise above `v`'s discovery time.
-  ##
-  ## `v_is_root` suppresses the mark: a DFS root is an articulation point only
-  ## when it has more than one child, and that rule is applied in `ap_dfs`.
-  ## Marking unconditionally here would mark every root that has any child —
-  ## which is why a triangle reported all three of its nodes.
+  ###
+  A tree edge: recurse, then mark `v` as an articulation point when the
+  child's lowlink does not rise above `v`'s discovery time.
+
+  `v_is_root` suppresses the mark: a DFS root is an articulation point only
+  when it has more than one child, and that rule is applied in `ap_dfs`.
+  Marking unconditionally here would mark every root that has any child —
+  which is why a triangle reported all three of its nodes.
+  ###
   local fn ap_tree(g: Graph, v: Int, w: Int, v_is_root: Bool, st: ApState) -> ApState =
     let st = ap_dfs(g, w, v, st)
     let st = ap_lower(v, Std.Map.get_or(st.low, w, 0), st)
-    match Std.Map.get_or(st.low, w, 0) >= Std.Map.get_or(st.disc, v, 0)
-      true  -> ap_mark_unless_root(v, v_is_root, st)
-      false -> st
+    pickup
+      Std.Map.get_or(st.low, w, 0) >= Std.Map.get_or(st.disc, v, 0) ->
+        ap_mark_unless_root(v, v_is_root, st)
+      else ->
+        st
 
   ## Mark `v` unless it is a DFS root.
   @total true
-  local fn ap_mark_unless_root(v: Int, v_is_root: Bool, st: ApState) -> ApState = match v_is_root
-    true  -> st
-    false -> ap_mark(v, st)
+  local fn ap_mark_unless_root(v: Int, v_is_root: Bool, st: ApState) -> ApState = pickup
+    v_is_root -> st
+    else      -> ap_mark(v, st)
 
   ## Lower `v`'s lowlink to `candidate` when that is smaller.
   @total true
-  local fn ap_lower(v: Int, candidate: Int, st: ApState) -> ApState = match candidate < Std.Map.get_or(st.low, v, 0)
-    true  -> ApState{st | low: Std.Map.put(st.low, v, candidate)}
-    false -> st
+  local fn ap_lower(v: Int, candidate: Int, st: ApState) -> ApState = pickup
+    candidate < Std.Map.get_or(st.low, v, 0) -> ApState{st | low: Std.Map.put(st.low, v, candidate)}
+    else                                     -> st
 
   ## Add `v` to the articulation points, avoiding duplicates.
   @total true
-  local fn ap_mark(v: Int, st: ApState) -> ApState = match in_list(st.found, v)
-    true  -> st
-    false -> ApState{st | found: [v | st.found]}
+  local fn ap_mark(v: Int, st: ApState) -> ApState = pickup
+    in_list(st.found, v) -> st
+    else                 -> ApState{st | found: [v | st.found]}
 
   ## `true` when `x` occurs in `xs`.
   @total true
@@ -397,24 +440,26 @@ mod Yog.Connectivity
     [] ->
       false
     [h | t] ->
-      match h == x
-        true  -> true
-        false -> in_list(t, x)
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
 
   # -- K-core -----------------------------------------------------------------
-  ## The k-core: the maximal subgraph where every node has degree >= k.
-  ##
-  ## Returns the node ids in the k-core. The algorithm repeatedly removes any
-  ## node whose degree within the remaining set is below `k`, until nothing
-  ## more can be removed.
+  ###
+  The k-core: the maximal subgraph where every node has degree >= k.
+
+  Returns the node ids in the k-core. The algorithm repeatedly removes any
+  node whose degree within the remaining set is below `k`, until nothing
+  more can be removed.
+  ###
   fn k_core(g: Graph, k: Int) -> List(Int) = k_core_loop(g, Std.Map.keys(g.nodes), k)
 
   ## Repeatedly strip low-degree nodes until the set is stable.
   local fn k_core_loop(g: Graph, nodes: List(Int), k: Int) -> List(Int) =
     let kept = keep_degree_at_least(g, nodes, k)
-    match Std.List.length(kept) == Std.List.length(nodes)
-      true  -> kept
-      false -> k_core_loop(g, kept, k)
+    pickup
+      Std.List.length(kept) == Std.List.length(nodes) -> kept
+      else -> k_core_loop(g, kept, k)
 
   ## The subset of `nodes` whose degree within `nodes` is at least `k`.
   @total true
@@ -426,9 +471,9 @@ mod Yog.Connectivity
     [] ->
       Std.List.reverse(acc)
     [v | rest] ->
-      match degree_within(g, v, all) >= k
-        true  -> keep_deg_walk(g, all, rest, k, [v | acc])
-        false -> keep_deg_walk(g, all, rest, k, acc)
+      pickup
+        degree_within(g, v, all) >= k -> keep_deg_walk(g, all, rest, k, [v | acc])
+        else                          -> keep_deg_walk(g, all, rest, k, acc)
 
   ## How many of `v`'s neighbors are in `set`.
   @total true
@@ -440,6 +485,6 @@ mod Yog.Connectivity
     [] ->
       acc
     [id | rest] ->
-      match in_list(set, id)
-        true  -> count_in(rest, set, acc + 1)
-        false -> count_in(rest, set, acc)
+      pickup
+        in_list(set, id) -> count_in(rest, set, acc + 1)
+        else             -> count_in(rest, set, acc)

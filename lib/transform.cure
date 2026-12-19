@@ -24,27 +24,29 @@ mod Yog.Transform
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.Traversal
-  use Yog.Pathfinding
+  use Yog.{Graph, Traversal, Pathfinding}
 
   # -- Ego graph --------------------------------------------------------------
-  ## The k-hop ego graph of `id`: `id` and every node within `k` hops of it.
-  ##
-  ## The induced subgraph on that set — every edge between two members is
-  ## kept. `k = 0` gives just `id`.
+  ###
+  The k-hop ego graph of `id`: `id` and every node within `k` hops of it.
+
+  The induced subgraph on that set — every edge between two members is
+  kept. `k = 0` gives just `id`.
+  ###
   fn ego_graph(g: Graph, id: Int, k: Int) -> Graph = subgraph(g, within_hops(g, id, k))
 
-  ## The nodes within `k` hops of `id`, including `id` itself.
-  ##
-  ## Layer-by-layer BFS: each round expands the frontier by one hop, stopping
-  ## after `k` rounds.
+  ###
+  The nodes within `k` hops of `id`, including `id` itself.
+
+  Layer-by-layer BFS: each round expands the frontier by one hop, stopping
+  after `k` rounds.
+  ###
   local fn within_hops(g: Graph, id: Int, k: Int) -> List(Int) = hop_loop(g, [id], seen_with(id), k)
 
   ## The hop loop: expand the frontier `k` times.
-  local fn hop_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), k: Int) -> List(Int) = match k == 0
-    true  -> Std.Map.keys(seen)
-    false -> hop_loop(g, next_frontier(g, frontier, seen), add_frontier(g, frontier, seen), k - 1)
+  local fn hop_loop(g: Graph, frontier: List(Int), seen: Map(Int, Bool), k: Int) -> List(Int) = pickup
+    k == 0 -> Std.Map.keys(seen)
+    else   -> hop_loop(g, next_frontier(g, frontier, seen), add_frontier(g, frontier, seen), k - 1)
 
   ## The unseen neighbours of every node in `frontier`.
   @total true
@@ -66,9 +68,9 @@ mod Yog.Transform
     [] ->
       acc
     [id | rest] ->
-      match Std.Map.has_key(seen, id)
-        true  -> keep_unseen(rest, seen, acc)
-        false -> keep_unseen(rest, seen, [id | acc])
+      pickup
+        Std.Map.has_key(seen, id) -> keep_unseen(rest, seen, acc)
+        else                      -> keep_unseen(rest, seen, [id | acc])
 
   ## Mark the unseen neighbours of `frontier` as seen.
   @total true
@@ -95,10 +97,12 @@ mod Yog.Transform
   local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
 
   # -- Transitive closure -----------------------------------------------------
-  ## The transitive closure: an edge `u -> v` wherever `v` is reachable from
-  ## `u`.
-  ##
-  ## Every existing edge is kept (with its weight); new edges get weight 1.
+  ###
+  The transitive closure: an edge `u -> v` wherever `v` is reachable from
+  `u`.
+
+  Every existing edge is kept (with its weight); new edges get weight 1.
+  ###
   fn transitive_closure(g: Graph) -> Graph = closure_rows(Std.Map.keys(g.nodes), g, g)
 
   ## Walk the node list, adding the reachable edges for each.
@@ -114,22 +118,24 @@ mod Yog.Transform
     [] ->
       acc
     [v | rest] ->
-      match v == u
-        true  -> add_closure_edges(rest, u, acc)
-        false -> add_closure_edges(rest, u, add_if_missing(acc, u, v))
+      pickup
+        v == u -> add_closure_edges(rest, u, acc)
+        else   -> add_closure_edges(rest, u, add_if_missing(acc, u, v))
 
   ## Add the edge `u -> v` with weight 1 when it is not already present.
   @total true
-  local fn add_if_missing(acc: Graph, u: Int, v: Int) -> Graph = match Std.Map.has_key(neighbors(acc, u), v)
-    true  -> acc
-    false -> add_edge(acc, u, v, 1)
+  local fn add_if_missing(acc: Graph, u: Int, v: Int) -> Graph = pickup
+    Std.Map.has_key(neighbors(acc, u), v) -> acc
+    else                                  -> add_edge(acc, u, v, 1)
 
   # -- Transitive reduction ---------------------------------------------------
-  ## The transitive reduction: remove every edge `u -> v` that a longer path
-  ## already implies.
-  ##
-  ## An edge `u -> v` is redundant when `v` is reachable from `u` *without*
-  ## using that edge — i.e. via some other out-neighbour of `u`.
+  ###
+  The transitive reduction: remove every edge `u -> v` that a longer path
+  already implies.
+
+  An edge `u -> v` is redundant when `v` is reachable from `u` *without*
+  using that edge — i.e. via some other out-neighbour of `u`.
+  ###
   fn transitive_reduction(g: Graph) -> Graph = reduction_rows(Std.Map.keys(g.nodes), g, g)
 
   ## Walk the node list, removing the redundant edges of each.
@@ -145,14 +151,16 @@ mod Yog.Transform
     [] ->
       acc
     [v | rest] ->
-      match implied_by_other(v, u, g)
-        true  -> drop_redundant_edges(rest, u, g, remove_edge(acc, u, v))
-        false -> drop_redundant_edges(rest, u, g, acc)
+      pickup
+        implied_by_other(v, u, g) -> drop_redundant_edges(rest, u, g, remove_edge(acc, u, v))
+        else                      -> drop_redundant_edges(rest, u, g, acc)
 
-  ## `true` when `v` is reachable from some other out-neighbour of `u`.
-  ##
-  ## That is what makes the edge `u -> v` redundant: there is a longer path
-  ## `u -> w -> ... -> v`.
+  ###
+  `true` when `v` is reachable from some other out-neighbour of `u`.
+
+  That is what makes the edge `u -> v` redundant: there is a longer path
+  `u -> w -> ... -> v`.
+  ###
   local fn implied_by_other(v: Int, u: Int, g: Graph) -> Bool = others_reach(v, u, Std.Map.keys(neighbors(g, u)), g)
 
   ## `true` when some `w` in `ws`, other than `v`, can reach `v`.
@@ -164,9 +172,9 @@ mod Yog.Transform
         true ->
           others_reach(v, u, rest, g)
         false ->
-          match Std.Map.has_key(unweighted_distances(g, w), v)
-            true  -> true
-            false -> others_reach(v, u, rest, g)
+          pickup
+            Std.Map.has_key(unweighted_distances(g, w), v) -> true
+            else -> others_reach(v, u, rest, g)
 
   ## `true` when `x` occurs in `xs`.
   @total true
@@ -174,19 +182,21 @@ mod Yog.Transform
     [] ->
       false
     [h | t] ->
-      match h == x
-        true  -> true
-        false -> in_list(t, x)
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
 
   # -- Contract ---------------------------------------------------------------
-  ## Merge node `b` into node `a`.
-  ##
-  ## `b` disappears; its edges are rewired to `a`. An edge between `a` and `b`
-  ## becomes a self-loop on `a` and is dropped — a contracted graph has no
-  ## self-loops.
-  fn contract(g: Graph, a: Int, b: Int) -> Graph = match a == b
-    true  -> g
-    false -> contract_step(g, a, b)
+  ###
+  Merge node `b` into node `a`.
+
+  `b` disappears; its edges are rewired to `a`. An edge between `a` and `b`
+  becomes a self-loop on `a` and is dropped — a contracted graph has no
+  self-loops.
+  ###
+  fn contract(g: Graph, a: Int, b: Int) -> Graph = pickup
+    a == b -> g
+    else   -> contract_step(g, a, b)
 
   ## Do the merge: rewire `b`'s edges onto `a`, then remove `b`.
   local fn contract_step(g: Graph, a: Int, b: Int) -> Graph =
@@ -207,24 +217,28 @@ mod Yog.Transform
             true ->
               rewire_list(rest, a, b, add_edge(acc, a, v, w))
             false ->
-              match v == b
-                true  -> rewire_list(rest, a, b, add_edge(acc, u, a, w))
-                false -> rewire_list(rest, a, b, acc)
+              pickup
+                v == b -> rewire_list(rest, a, b, add_edge(acc, u, a, w))
+                else   -> rewire_list(rest, a, b, acc)
 
   # -- Quotient ---------------------------------------------------------------
-  ## Contract every community in a partition into a single node.
-  ##
-  ## `communities` is a list of node-id lists. Each community becomes one node
-  ## whose id is the community's first member; edges between communities are
-  ## kept, edges inside a community are dropped.
+  ###
+  Contract every community in a partition into a single node.
+
+  `communities` is a list of node-id lists. Each community becomes one node
+  whose id is the community's first member; edges between communities are
+  kept, edges inside a community are dropped.
+  ###
   fn quotient(g: Graph, communities: List(List(Int))) -> Graph = quotient_step(g, communities, communities, directed())
 
-  ## Build the quotient graph: one node per community, one edge per
-  ## inter-community edge.
-  ##
-  ## `all` is the full partition (held constant); `todo` is the remaining
-  ## communities. Both are parameters, not `let` bindings — a `let`-bound value
-  ## used twice would be re-evaluated.
+  ###
+  Build the quotient graph: one node per community, one edge per
+  inter-community edge.
+
+  `all` is the full partition (held constant); `todo` is the remaining
+  communities. Both are parameters, not `let` bindings — a `let`-bound value
+  used twice would be re-evaluated.
+  ###
   local fn quotient_step(g: Graph, todo: List(List(Int)), all: List(List(Int)), acc: Graph) -> Graph = match todo
     []         -> acc
     [c | rest] -> quotient_next(g, rest, all, c, Std.List.head(c, 0), acc)
@@ -244,26 +258,30 @@ mod Yog.Transform
   ## Add `u`'s edges to nodes outside `c`, rewired to `rep`.
   local fn member_edges(g: Graph, u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = member_walk(g, Std.Map.entries(neighbors(g, u)), u, c, rep, acc, all)
 
-  ## Walk `u`'s neighbours, adding the ones outside the community.
-  ##
-  ## The target `v` is mapped to *its own* community's representative, so an
-  ## edge to any member of another community becomes an edge to that
-  ## community's node.
+  ###
+  Walk `u`'s neighbours, adding the ones outside the community.
+
+  The target `v` is mapped to *its own* community's representative, so an
+  edge to any member of another community becomes an edge to that
+  community's node.
+  ###
   local fn member_walk(g: Graph, es: List(Tuple(Int, Int)), u: Int, c: List(Int), rep: Int, acc: Graph, all: List(List(Int))) -> Graph = match es
     [] ->
       acc
     [e | rest] ->
       match e
         %[v, w] ->
-          match in_list(c, v)
-            true  -> member_walk(g, rest, u, c, rep, acc, all)
-            false -> member_walk(g, rest, u, c, rep, add_edge(acc, rep, rep_for(all, v), w), all)
+          pickup
+            in_list(c, v) ->
+              member_walk(g, rest, u, c, rep, acc, all)
+            else ->
+              member_walk(g, rest, u, c, rep, add_edge(acc, rep, rep_for(all, v), w), all)
 
   ## The representative of the community containing `v`.
   local fn rep_for(all: List(List(Int)), v: Int) -> Int = match all
     [] ->
       v
     [c | rest] ->
-      match in_list(c, v)
-        true  -> Std.List.head(c, v)
-        false -> rep_for(rest, v)
+      pickup
+        in_list(c, v) -> Std.List.head(c, v)
+        else          -> rep_for(rest, v)

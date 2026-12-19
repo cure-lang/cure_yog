@@ -61,19 +61,23 @@ mod Yog.Graph
   @total true
   fn undirected() -> Graph = blank(Undirected())
 
-  ## An empty node-data map.
-  ##
-  ## `Std.Map.new()` cannot infer its own type parameters, and a `let`
-  ## annotation does not feed the solver. A wrapper with a declared return
-  ## type does — this is the same shape `Std.Set.new/0` uses.
+  ###
+  An empty node-data map.
+
+  `Std.Map.new()` cannot infer its own type parameters, and a `let`
+  annotation does not feed the solver. A wrapper with a declared return
+  type does — this is the same shape `Std.Set.new/0` uses.
+  ###
   @total true
   local fn no_nodes() -> Map(Int, Int) = Std.Map.new()
 
-  ## An empty adjacency map.
-  ##
-  ## Written with the nested generic spelled out rather than through the
-  ## `Adjacency` alias: the alias does not resolve for implicit-argument
-  ## solving, so `Std.Map.new()` cannot be pinned through it.
+  ###
+  An empty adjacency map.
+
+  Written with the nested generic spelled out rather than through the
+  `Adjacency` alias: the alias does not resolve for implicit-argument
+  solving, so `Std.Map.new()` cannot be pinned through it.
+  ###
   @total true
   local fn no_edges() -> Map(Int, Map(Int, Int)) = Std.Map.new()
 
@@ -85,21 +89,25 @@ mod Yog.Graph
   @total true
   fn add_node(g: Graph, id: Int, data: Int) -> Graph = Graph{g | nodes: Std.Map.put(g.nodes, id, data)}
 
-  ## Add an edge from `from` to `to` with weight `w`.
-  ##
-  ## For an undirected graph the reverse edge is added too, so `out_edges` and
-  ## `in_edges` stay symmetric.
+  ###
+  Add an edge from `from` to `to` with weight `w`.
+
+  For an undirected graph the reverse edge is added too, so `out_edges` and
+  `in_edges` stay symmetric.
+  ###
   @total true
   fn add_edge(g: Graph, from: Int, to: Int, w: Int) -> Graph = match g.kind
     Directed()   -> put_edge(g, from, to, w)
     Undirected() -> put_edge(put_edge(g, from, to, w), to, from, w)
 
-  ## Record a single directed edge in both maps.
-  ##
-  ## The neighbor maps are built by `with_nbr/4`, which returns the *inner*
-  ## `Map(Int, Int)` for one node. A helper that returns the nested
-  ## `Map(Int, Map(Int, Int))` directly does not type-check here: the solver
-  ## unifies the put's value type with the key type and reports `E093`.
+  ###
+  Record a single directed edge in both maps.
+
+  The neighbor maps are built by `with_nbr/4`, which returns the *inner*
+  `Map(Int, Int)` for one node. A helper that returns the nested
+  `Map(Int, Map(Int, Int))` directly does not type-check here: the solver
+  unifies the put's value type with the key type and reports `E093`.
+  ###
   @total true
   local fn put_edge(g: Graph, from: Int, to: Int, w: Int) -> Graph = Graph{g | out_edges: Std.Map.put(g.out_edges, from, with_nbr(g.out_edges, from, to, w)), in_edges: Std.Map.put(g.in_edges, to, with_nbr(g.in_edges, to, from, w))}
 
@@ -118,9 +126,11 @@ mod Yog.Graph
   @total true
   fn has_node(g: Graph, id: Int) -> Bool = Std.Map.has_key(g.nodes, id)
 
-  ## The neighbors of `id` as a `Map(Int, Int)` of `{neighbor => weight}`.
-  ##
-  ## An absent node has no neighbors — the empty map, not an error.
+  ###
+  The neighbors of `id` as a `Map(Int, Int)` of `{neighbor => weight}`.
+
+  An absent node has no neighbors — the empty map, not an error.
+  ###
   @total true
   fn neighbors(g: Graph, id: Int) -> Map(Int, Int) = match Std.Map.fetch(g.out_edges, id)
     None()  -> Std.Map.new()
@@ -136,13 +146,15 @@ mod Yog.Graph
   @total true
   fn edge_weight(g: Graph, from: Int, to: Int) -> Option(Int) = Std.Map.fetch(neighbors(g, from), to)
 
-  ## The total number of edges.
-  ##
-  ## Counts each stored edge once. For an undirected graph that means each
-  ## edge is counted twice — once in each direction — which matches the
-  ## dual-map representation. `Yog.Graph.edge_count/1` in the Elixir library
-  ## de-duplicates; this spike does not, and the difference is documented
-  ## here rather than hidden.
+  ###
+  The total number of edges.
+
+  Counts each stored edge once. For an undirected graph that means each
+  edge is counted twice — once in each direction — which matches the
+  dual-map representation. `Yog.Graph.edge_count/1` in the Elixir library
+  de-duplicates; this spike does not, and the difference is documented
+  here rather than hidden.
+  ###
   @total true
   fn edge_count(g: Graph) -> Int = Std.List.foldl(Std.Map.values(g.out_edges), 0, fn(m, acc) -> acc + Std.Map.size(m))
 
@@ -151,18 +163,22 @@ mod Yog.Graph
   fn node_ids(g: Graph) -> List(Int) = Std.Map.keys(g.nodes)
 
   # -- Transpose --------------------------------------------------------------
-  ## Reverse every edge. O(1): the two maps swap.
-  ##
-  ## This is the payoff of the dual-map representation. `transpose` is the
-  ## identity on an undirected graph, since its two maps are already equal.
+  ###
+  Reverse every edge. O(1): the two maps swap.
+
+  This is the payoff of the dual-map representation. `transpose` is the
+  identity on an undirected graph, since its two maps are already equal.
+  ###
   @total true
   fn transpose(g: Graph) -> Graph = Graph{g | out_edges: g.in_edges, in_edges: g.out_edges}
 
   # -- Mutation --------------------------------------------------------------
-  ## Remove the edge `from -> to`.
-  ##
-  ## For an undirected graph the reverse edge goes too, so the two maps stay
-  ## symmetric. Removing an absent edge is a no-op, not an error.
+  ###
+  Remove the edge `from -> to`.
+
+  For an undirected graph the reverse edge goes too, so the two maps stay
+  symmetric. Removing an absent edge is a no-op, not an error.
+  ###
   @total true
   fn remove_edge(g: Graph, from: Int, to: Int) -> Graph = match g.kind
     Directed()   -> drop_edge(g, from, to)
@@ -179,18 +195,22 @@ mod Yog.Graph
     None()  -> edges
     Some(m) -> Std.Map.put(edges, id, Std.Map.remove(m, nbr))
 
-  ## Remove a node and every edge incident to it.
-  ##
-  ## The node's own adjacency entries go, and so does any reference to it in
-  ## another node's adjacency — otherwise `out_edges` would keep pointing at a
-  ## node that `nodes` no longer has.
+  ###
+  Remove a node and every edge incident to it.
+
+  The node's own adjacency entries go, and so does any reference to it in
+  another node's adjacency — otherwise `out_edges` would keep pointing at a
+  node that `nodes` no longer has.
+  ###
   @total true
   fn remove_node(g: Graph, id: Int) -> Graph = Graph{g | nodes: Std.Map.remove(g.nodes, id), out_edges: prune_edges(g.out_edges, id), in_edges: prune_edges(g.in_edges, id)}
 
-  ## Remove every reference to `id` from an adjacency map.
-  ##
-  ## Two things happen: the entry keyed by `id` is dropped, and `id` is removed
-  ## from every other node's neighbor map.
+  ###
+  Remove every reference to `id` from an adjacency map.
+
+  Two things happen: the entry keyed by `id` is dropped, and `id` is removed
+  from every other node's neighbor map.
+  ###
   @total true
   local fn prune_edges(edges: Map(Int, Map(Int, Int)), id: Int) -> Map(Int, Map(Int, Int)) = prune_entries(Std.Map.remove(edges, id), id, Std.Map.entries(edges))
 
@@ -204,9 +224,9 @@ mod Yog.Graph
   @total true
   local fn prune_one(edges: Map(Int, Map(Int, Int)), id: Int, entry: Tuple(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match entry
     %[k, m] ->
-      match Std.Map.has_key(m, id)
-        true  -> Std.Map.put(edges, k, Std.Map.remove(m, id))
-        false -> edges
+      pickup
+        Std.Map.has_key(m, id) -> Std.Map.put(edges, k, Std.Map.remove(m, id))
+        else                   -> edges
 
   # -- Transformation ---------------------------------------------------------
   ## Transform every node's data with `f`. Topology is unchanged.
@@ -247,11 +267,13 @@ mod Yog.Graph
   local fn map_adj_one(edges: Map(Int, Map(Int, Int)), f: (Int) -> Int, entry: Tuple(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match entry
     %[id, m] -> Std.Map.put(edges, id, map_values(m, f))
 
-  ## Keep only the nodes satisfying `pred`, and only the edges between them.
-  ##
-  ## Written with a multi-line `let` rather than `let kept = ... in ...` on one
-  ## line: the single-line `let ... in` form makes `cure fmt` fail its
-  ## round-trip verification with `:ast_mismatch`.
+  ###
+  Keep only the nodes satisfying `pred`, and only the edges between them.
+
+  Written with a multi-line `let` rather than `let kept = ... in ...` on one
+  line: the single-line `let ... in` form makes `cure fmt` fail its
+  round-trip verification with `:ast_mismatch`.
+  ###
   @total true
   fn filter_nodes(g: Graph, pred: (Int) -> Bool) -> Graph =
     let kept = keep_nodes(g.nodes, pred)
@@ -271,14 +293,16 @@ mod Yog.Graph
   @total true
   local fn keep_node_one(nodes: Map(Int, Int), pred: (Int) -> Bool, entry: Tuple(Int, Int)) -> Map(Int, Int) = match entry
     %[id, d] ->
-      match pred(id)
-        true  -> Std.Map.put(nodes, id, d)
-        false -> Std.Map.remove(nodes, id)
+      pickup
+        pred(id) -> Std.Map.put(nodes, id, d)
+        else     -> Std.Map.remove(nodes, id)
 
-  ## Restrict an adjacency map to the nodes in `kept`.
-  ##
-  ## An entry survives only when its own id is kept, and each neighbor map is
-  ## narrowed to the kept neighbors.
+  ###
+  Restrict an adjacency map to the nodes in `kept`.
+
+  An entry survives only when its own id is kept, and each neighbor map is
+  narrowed to the kept neighbors.
+  ###
   @total true
   local fn keep_adjacency(edges: Map(Int, Map(Int, Int)), kept: Map(Int, Int)) -> Map(Int, Map(Int, Int)) = keep_adj_entries(edges, kept, Std.Map.entries(edges))
 
@@ -293,9 +317,9 @@ mod Yog.Graph
   @total true
   local fn keep_adj_one(edges: Map(Int, Map(Int, Int)), kept: Map(Int, Int), entry: Tuple(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match entry
     %[id, m] ->
-      match Std.Map.has_key(kept, id)
-        true  -> Std.Map.put(edges, id, narrow(m, kept))
-        false -> Std.Map.remove(edges, id)
+      pickup
+        Std.Map.has_key(kept, id) -> Std.Map.put(edges, id, narrow(m, kept))
+        else                      -> Std.Map.remove(edges, id)
 
   ## The subset of neighbor map `m` whose keys are in `kept`.
   @total true
@@ -311,33 +335,37 @@ mod Yog.Graph
   @total true
   local fn narrow_one(m: Map(Int, Int), kept: Map(Int, Int), entry: Tuple(Int, Int)) -> Map(Int, Int) = match entry
     %[nbr, w] ->
-      match Std.Map.has_key(kept, nbr)
-        true  -> Std.Map.put(m, nbr, w)
-        false -> Std.Map.remove(m, nbr)
+      pickup
+        Std.Map.has_key(kept, nbr) -> Std.Map.put(m, nbr, w)
+        else                       -> Std.Map.remove(m, nbr)
 
   ## The induced subgraph on the given node ids.
   @total true
   fn subgraph(g: Graph, ids: List(Int)) -> Graph = filter_nodes(g, fn(id) -> in_list(ids, id))
 
-  ## `true` when `x` occurs in `xs`.
-  ##
-  ## Written as an explicit recursion rather than `Std.List.contains`, which
-  ## carries an `Equatable(t)` constraint the implicit-argument solver cannot
-  ## discharge for `Int` inside a closure.
+  ###
+  `true` when `x` occurs in `xs`.
+
+  Written as an explicit recursion rather than `Std.List.contains`, which
+  carries an `Equatable(t)` constraint the implicit-argument solver cannot
+  discharge for `Int` inside a closure.
+  ###
   @total true
   local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
     [] ->
       false
     [h | t] ->
-      match h == x
-        true  -> true
-        false -> in_list(t, x)
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
 
   # -- Edge enumeration -------------------------------------------------------
-  ## Every edge as `%[from, to, weight]`, in node-id order.
-  ##
-  ## For an undirected graph each edge appears twice — once per direction —
-  ## matching the dual-map representation.
+  ###
+  Every edge as `%[from, to, weight]`, in node-id order.
+
+  For an undirected graph each edge appears twice — once per direction —
+  matching the dual-map representation.
+  ###
   @total true
   fn edges(g: Graph) -> List(Tuple(Int, Int, Int)) = edge_entries(Std.Map.entries(g.out_edges), [])
 

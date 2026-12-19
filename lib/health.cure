@@ -30,14 +30,14 @@ mod Yog.Health
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.Traversal
-  use Yog.Pathfinding
+  use Yog.{Graph, Traversal, Pathfinding}
 
   # -- Eccentricity, radius, diameter -----------------------------------------
-  ## The eccentricity of every node: its longest shortest-path distance.
-  ##
-  ## A node that reaches nothing has eccentricity 0.
+  ###
+  The eccentricity of every node: its longest shortest-path distance.
+
+  A node that reaches nothing has eccentricity 0.
+  ###
   fn eccentricity(g: Graph) -> Map(Int, Int) = ecc_all(Std.Map.keys(g.nodes), g, no_int_map())
 
   ## Compute the eccentricity of each node in turn.
@@ -54,9 +54,9 @@ mod Yog.Health
     [] ->
       acc
     [v | rest] ->
-      match v > acc
-        true  -> max_value(rest, v)
-        false -> max_value(rest, acc)
+      pickup
+        v > acc -> max_value(rest, v)
+        else    -> max_value(rest, acc)
 
   ## The diameter: the largest eccentricity in the graph.
   fn diameter(g: Graph) -> Int = max_value(Std.Map.values(eccentricity(g)), 0)
@@ -70,25 +70,27 @@ mod Yog.Health
     [] ->
       acc
     [v | rest] ->
-      match v < acc
-        true  -> min_value(rest, v)
-        false -> min_value(rest, acc)
+      pickup
+        v < acc -> min_value(rest, v)
+        else    -> min_value(rest, acc)
 
   ## An empty `Map(Int, Int)`.
   @total true
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
   # -- Average path length ----------------------------------------------------
-  ## The average shortest-path distance over all reachable ordered pairs.
-  ##
-  ## Scaled by 1000 and rounded down. `None()` when the graph has no reachable
-  ## pairs — an empty graph, or one with no edges at all.
+  ###
+  The average shortest-path distance over all reachable ordered pairs.
+
+  Scaled by 1000 and rounded down. `None()` when the graph has no reachable
+  pairs — an empty graph, or one with no edges at all.
+  ###
   fn average_path_length(g: Graph) -> Option(Int) =
     let total = total_distance(Std.Map.keys(g.nodes), g, 0)
     let pairs = pair_count(Std.Map.keys(g.nodes), g, 0)
-    match pairs == 0
-      true  -> None()
-      false -> Some(total * 1000 / pairs)
+    pickup
+      pairs == 0 -> None()
+      else       -> Some(total * 1000 / pairs)
 
   ## The sum of all shortest-path distances from every source.
   local fn total_distance(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
@@ -117,20 +119,22 @@ mod Yog.Health
   ## How many nodes `id` reaches, not counting itself.
   local fn reachable_others(g: Graph, id: Int) -> Int =
     let n = Std.Map.size(unweighted_distances(g, id))
-    match n == 0
-      true  -> 0
-      false -> n - 1
+    pickup
+      n == 0 -> 0
+      else   -> n - 1
 
   # -- Global efficiency ------------------------------------------------------
-  ## Global efficiency: the mean of `1 / distance` over all reachable pairs.
-  ##
-  ## Scaled by 1000. Zero when there are no reachable pairs.
+  ###
+  Global efficiency: the mean of `1 / distance` over all reachable pairs.
+
+  Scaled by 1000. Zero when there are no reachable pairs.
+  ###
   fn global_efficiency(g: Graph) -> Int =
     let inv = inverse_total(Std.Map.keys(g.nodes), g, 0)
     let pairs = pair_count(Std.Map.keys(g.nodes), g, 0)
-    match pairs == 0
-      true  -> 0
-      false -> inv / pairs
+    pickup
+      pairs == 0 -> 0
+      else       -> inv / pairs
 
   ## The sum of `1000 / distance` over every reachable pair.
   local fn inverse_total(ids: List(Int), g: Graph, acc: Int) -> Int = match ids
@@ -149,34 +153,38 @@ mod Yog.Health
     [e | rest] ->
       match e
         %[_k, v] ->
-          match v == 0
-            true  -> inv_walk(rest, acc)
-            false -> inv_walk(rest, acc + 1000 / v)
+          pickup
+            v == 0 -> inv_walk(rest, acc)
+            else   -> inv_walk(rest, acc + 1000 / v)
 
   # -- Assortativity ----------------------------------------------------------
-  ## Degree assortativity: the degree-correlation coefficient, scaled by 1000.
-  ##
-  ## Positive when high-degree nodes connect to high-degree nodes, negative
-  ## when they connect to low-degree ones. Computed over the undirected edge
-  ## set — each edge counted once.
-  ##
-  ## The formula is the Pearson correlation of the degrees at the two ends of
-  ## each edge:
-  ##
-  ##     r = (n*Sxy - Sx*Sy) / sqrt((n*Sxx - Sx^2)(n*Syy - Sy^2))
-  ##
-  ## where `x` is the degree at one end and `y` at the other. Scaled by 1000
-  ## and integer-divided.
+  ###
+  Degree assortativity: the degree-correlation coefficient, scaled by 1000.
+
+  Positive when high-degree nodes connect to high-degree nodes, negative
+  when they connect to low-degree ones. Computed over the undirected edge
+  set — each edge counted once.
+
+  The formula is the Pearson correlation of the degrees at the two ends of
+  each edge:
+
+      r = (n*Sxy - Sx*Sy) / sqrt((n*Sxx - Sx^2)(n*Syy - Sy^2))
+
+  where `x` is the degree at one end and `y` at the other. Scaled by 1000
+  and integer-divided.
+  ###
   fn assortativity(g: Graph) -> Int = assort_edges(g, undirected_edges(g))
 
   ## Compute the correlation from the undirected edge list.
-  local fn assort_edges(g: Graph, es: List(Tuple(Int, Int, Int))) -> Int = match Std.List.length(es) == 0
-    true  -> 0
-    false -> assort_scale(assort_sums(g, es), Std.List.length(es))
+  local fn assort_edges(g: Graph, es: List(Tuple(Int, Int, Int))) -> Int = pickup
+    Std.List.length(es) == 0 -> 0
+    else                     -> assort_scale(assort_sums(g, es), Std.List.length(es))
 
-  ## The five sums the correlation needs, as `%[sxy, sx, sy, sxx, syy]`.
-  ##
-  ## Walks the edge list once, accumulating all five.
+  ###
+  The five sums the correlation needs, as `%[sxy, sx, sy, sxx, syy]`.
+
+  Walks the edge list once, accumulating all five.
+  ###
   @total true
   local fn assort_sums(g: Graph, es: List(Tuple(Int, Int, Int))) -> Tuple(Int, Int, Int, Int, Int) = sum_walk(es, g, %[0, 0, 0, 0, 0])
 
@@ -198,36 +206,40 @@ mod Yog.Health
   @total true
   local fn deg_of(g: Graph, id: Int) -> Int = Std.Map.size(neighbors(g, id))
 
-  ## Scale the correlation to an `Int` in `-1000..1000`.
-  ##
-  ## `numerator = n*Sxy - Sx*Sy`; `denominator = sqrt((n*Sxx - Sx^2)(n*Syy - Sy^2))`.
-  ## The denominator is zero when every degree is the same (a regular graph),
-  ## which is reported as 0 — the correlation is undefined there.
-  ##
-  ## Runtime-only, since it calls the partial `isqrt`.
+  ###
+  Scale the correlation to an `Int` in `-1000..1000`.
+
+  `numerator = n*Sxy - Sx*Sy`; `denominator = sqrt((n*Sxx - Sx^2)(n*Syy - Sy^2))`.
+  The denominator is zero when every degree is the same (a regular graph),
+  which is reported as 0 — the correlation is undefined there.
+
+  Runtime-only, since it calls the partial `isqrt`.
+  ###
   local fn assort_scale(sums: Tuple(Int, Int, Int, Int, Int), n: Int) -> Int = match sums
     %[sxy, sx, sy, sxx, syy] ->
       let num = n * sxy - sx * sy
       let den = isqrt((n * sxx - sx * sx) * (n * syy - sy * sy))
-      match den == 0
-        true  -> 0
-        false -> num * 1000 / den
+      pickup
+        den == 0 -> 0
+        else     -> num * 1000 / den
 
-  ## Integer square root, by Newton iteration.
-  ##
-  ## `Std.Math` has no `sqrt` for `Int`, and the correlation only needs the
-  ## denominator to the nearest integer. Returns 0 for a non-positive input.
-  ##
-  ## Runtime-only: `isqrt_iter` recurses on a computed guess, not a structural
-  ## subterm.
-  local fn isqrt(n: Int) -> Int = match n <= 0
-    true  -> 0
-    false -> isqrt_iter(n, n)
+  ###
+  Integer square root, by Newton iteration.
+
+  `Std.Math` has no `sqrt` for `Int`, and the correlation only needs the
+  denominator to the nearest integer. Returns 0 for a non-positive input.
+
+  Runtime-only: `isqrt_iter` recurses on a computed guess, not a structural
+  subterm.
+  ###
+  local fn isqrt(n: Int) -> Int = pickup
+    n <= 0 -> 0
+    else   -> isqrt_iter(n, n)
 
   ## Newton step: `guess` converges to `sqrt(n)`.
-  local fn isqrt_iter(n: Int, guess: Int) -> Int = match guess * guess <= n
-    true  -> guess
-    false -> isqrt_iter(n, (guess + n / guess) / 2)
+  local fn isqrt_iter(n: Int, guess: Int) -> Int = pickup
+    guess * guess <= n -> guess
+    else               -> isqrt_iter(n, (guess + n / guess) / 2)
 
   ## The undirected edge set: each edge counted once, `from < to`.
   local fn undirected_edges(g: Graph) -> List(Tuple(Int, Int, Int)) = keep_ordered(edges(g), [])
@@ -240,6 +252,6 @@ mod Yog.Health
     [e | rest] ->
       match e
         %[a, b, _w] ->
-          match a < b
-            true  -> keep_ordered(rest, [e | acc])
-            false -> keep_ordered(rest, acc)
+          pickup
+            a < b -> keep_ordered(rest, [e | acc])
+            else  -> keep_ordered(rest, acc)

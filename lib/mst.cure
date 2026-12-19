@@ -225,9 +225,11 @@ mod Yog.MST
   @total true
   local fn no_dir_edge_map() -> Map(Int, DirEdge) = Std.Map.new()
 
-  ## Minimum spanning arborescence rooted at `root` in a directed graph, using
-  ## Chu-Liu/Edmonds' algorithm. Returns `None()` if not all nodes are reachable
-  ## from `root` or `root` is not in `g`.
+  ###
+  Minimum spanning arborescence rooted at `root` in a directed graph, using
+  Chu-Liu/Edmonds' algorithm. Returns `None()` if not all nodes are reachable
+  from `root` or `root` is not in `g`.
+  ###
   fn edmonds(g: Graph, root: Int) -> Option(MstResult) = pickup
     not has_node(g, root) ->
       None()

@@ -28,21 +28,24 @@ mod Yog.Pathfinding.Dijkstra
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.PairingHeap
+  use Yog.{Graph, PairingHeap}
 
-  ## Distances from `source` to every reachable node.
-  ##
-  ## Returns `Map(Int, Int)` of `{node => distance}`. Unreachable nodes are
-  ## absent from the map rather than mapped to a sentinel — a caller that
-  ## needs a total answer uses `distance(g, source, node)`.
+  ###
+  Distances from `source` to every reachable node.
+
+  Returns `Map(Int, Int)` of `{node => distance}`. Unreachable nodes are
+  absent from the map rather than mapped to a sentinel — a caller that
+  needs a total answer uses `distance(g, source, node)`.
+  ###
   fn shortest_paths(g: Graph, source: Int) -> Map(Int, Int) = loop(g, push(empty(), 0, source), Std.Map.new())
 
-  ## The main label-setting loop.
-  ##
-  ## `settled` holds the final distances. `heap` holds candidate labels, some
-  ## of which are stale — a node can be pushed more than once, and the first
-  ## pop of a node is the one that settles it.
+  ###
+  The main label-setting loop.
+
+  `settled` holds the final distances. `heap` holds candidate labels, some
+  of which are stale — a node can be pushed more than once, and the first
+  pop of a node is the one that settles it.
+  ###
   local fn loop(g: Graph, heap: Heap, settled: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
     None() ->
       settled
@@ -53,9 +56,11 @@ mod Yog.Pathfinding.Dijkstra
         else ->
           loop(g, relax_neighbors(g, u, d, rest), Std.Map.put(settled, u, d))
 
-  ## Relax every outgoing edge of `u`, pushing improved labels onto `heap`.
-  ##
-  ## Structural on the neighbor list, so this one certifies.
+  ###
+  Relax every outgoing edge of `u`, pushing improved labels onto `heap`.
+
+  Structural on the neighbor list, so this one certifies.
+  ###
   @total true
   local fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
 
@@ -65,11 +70,13 @@ mod Yog.Pathfinding.Dijkstra
     []         -> heap
     [e | rest] -> relax_all(rest, d, relax_one(e, d, heap))
 
-  ## Push one improved label, if the edge improves on what is already queued.
-  ##
-  ## Without a `dist` map to consult, every edge is pushed and staleness is
-  ## filtered at pop time. That is the standard lazy-Dijkstra trade: more heap
-  ## entries, simpler code, same answer.
+  ###
+  Push one improved label, if the edge improves on what is already queued.
+
+  Without a `dist` map to consult, every edge is pushed and staleness is
+  filtered at pop time. That is the standard lazy-Dijkstra trade: more heap
+  entries, simpler code, same answer.
+  ###
   @total true
   local fn relax_one(entry: Tuple(Int, Int), d: Int, heap: Heap) -> Heap = match entry
     %[v, w] -> push(heap, d + w, v)

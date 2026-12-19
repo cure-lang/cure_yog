@@ -65,10 +65,12 @@ mod Yog.Connectivity.Tarjan
   @total true
   fn initial() -> State = State{counter: 0, visit_index: no_int_map(), lowlink: no_int_map(), stack: [], on_stack: no_bool_map(), components: []}
 
-  ## An empty `Map(Int, Int)`.
-  ##
-  ## A wrapper with a declared return type, because `Std.Map.new()` cannot
-  ## infer its own type parameters.
+  ###
+  An empty `Map(Int, Int)`.
+
+  A wrapper with a declared return type, because `Std.Map.new()` cannot
+  infer its own type parameters.
+  ###
   @total true
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
@@ -77,22 +79,26 @@ mod Yog.Connectivity.Tarjan
   local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
 
   # -- Entry point ------------------------------------------------------------
-  ## The strongly connected components of `g`.
-  ##
-  ## Each component is a `List(Int)` of node ids. The components partition the
-  ## node set: every node appears in exactly one component.
-  ##
-  ## Runtime-only, since it calls the partial DFS cluster.
+  ###
+  The strongly connected components of `g`.
+
+  Each component is a `List(Int)` of node ids. The components partition the
+  node set: every node appears in exactly one component.
+
+  Runtime-only, since it calls the partial DFS cluster.
+  ###
   fn scc(g: Graph) -> List(List(Int)) = run(Std.Map.keys(g.nodes), g, initial()).components
 
-  ## Visit every node, in id order, skipping any already indexed.
-  ##
-  ## Not `@total true`: `run` calls `strong_connect`, which is mutually
-  ## recursive with `visit_neighbors` and `visit_one`. The checker closes a
-  ## mutual cycle only when every edge in it descends, and the
-  ## `strong_connect -> visit_neighbors -> visit_one -> strong_connect` loop
-  ## descends on a *neighbor id* rather than on a structural subterm of a
-  ## parameter. The whole DFS cluster is therefore runtime-only.
+  ###
+  Visit every node, in id order, skipping any already indexed.
+
+  Not `@total true`: `run` calls `strong_connect`, which is mutually
+  recursive with `visit_neighbors` and `visit_one`. The checker closes a
+  mutual cycle only when every edge in it descends, and the
+  `strong_connect -> visit_neighbors -> visit_one -> strong_connect` loop
+  descends on a *neighbor id* rather than on a structural subterm of a
+  parameter. The whole DFS cluster is therefore runtime-only.
+  ###
   local fn run(nodes: List(Int), g: Graph, st: State) -> State = match nodes
     [] ->
       st
@@ -102,11 +108,13 @@ mod Yog.Connectivity.Tarjan
         else                               -> run(rest, g, strong_connect(g, v, st))
 
   # -- The DFS ----------------------------------------------------------------
-  ## Visit `v`: assign it an index, then recurse into its neighbors.
-  ##
-  ## After the neighbors are done, `v`'s lowlink either stayed at its own
-  ## index (it is a component root — pop the stack) or was lowered by a
-  ## back-edge (it belongs to an ancestor's component).
+  ###
+  Visit `v`: assign it an index, then recurse into its neighbors.
+
+  After the neighbors are done, `v`'s lowlink either stayed at its own
+  index (it is a component root — pop the stack) or was lowered by a
+  back-edge (it belongs to an ancestor's component).
+  ###
   local fn strong_connect(g: Graph, v: Int, st: State) -> State =
     let st = enter(v, st)
     let st = visit_neighbors(g, v, Std.Map.entries(neighbors(g, v)), st)
@@ -123,13 +131,15 @@ mod Yog.Connectivity.Tarjan
     []         -> st
     [e | rest] -> visit_neighbors(g, v, rest, visit_one(g, v, e, st))
 
-  ## Handle one neighbor `w` of `v`.
-  ##
-  ## Three cases, which is the whole of Tarjan's logic:
-  ##
-  ## - `w` not yet indexed: recurse, then lower `v`'s lowlink to `w`'s.
-  ## - `w` on the stack: a back-edge, lower `v`'s lowlink to `w`'s index.
-  ## - `w` finished: cross-edge to a closed component, ignore it.
+  ###
+  Handle one neighbor `w` of `v`.
+
+  Three cases, which is the whole of Tarjan's logic:
+
+  - `w` not yet indexed: recurse, then lower `v`'s lowlink to `w`'s.
+  - `w` on the stack: a back-edge, lower `v`'s lowlink to `w`'s index.
+  - `w` finished: cross-edge to a closed component, ignore it.
+  ###
   local fn visit_one(g: Graph, v: Int, entry: Tuple(Int, Int), st: State) -> State = match entry
     %[w, _weight] ->
       pickup
@@ -155,11 +165,13 @@ mod Yog.Connectivity.Tarjan
     let popped = pop_until(v, st.stack, [])
     State{st | stack: second(popped), on_stack: clear_stack(first(popped), st.on_stack), components: [first(popped) | st.components]}
 
-  ## Pop from `stack` until `v` has been popped, collecting the members.
-  ##
-  ## Returns `%[component, remaining_stack]`. `v` is guaranteed to be on the
-  ## stack, since `pop_component` is only called when its lowlink equals its
-  ## index.
+  ###
+  Pop from `stack` until `v` has been popped, collecting the members.
+
+  Returns `%[component, remaining_stack]`. `v` is guaranteed to be on the
+  stack, since `pop_component` is only called when its lowlink equals its
+  index.
+  ###
   @total true
   local fn pop_until(v: Int, stack: List(Int), acc: List(Int)) -> Tuple(List(Int), List(Int)) = match stack
     [] ->

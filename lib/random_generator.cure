@@ -213,9 +213,11 @@ mod Yog.Generator.Random
                   ws_rewire_node(i, d + 1, half_k, n, beta_milli, s2, add_edge(remove_edge(g, i, old_j), i, new_j, 1))
 
   # -- Stochastic Block Model (SBM) -------------------------------------------
-  ## Community-structured undirected graph with block sizes `block_sizes`,
-  ## intra-block edge probability `p_in_milli / 1000`, and inter-block
-  ## probability `p_out_milli / 1000`.
+  ###
+  Community-structured undirected graph with block sizes `block_sizes`,
+  intra-block edge probability `p_in_milli / 1000`, and inter-block
+  probability `p_out_milli / 1000`.
+  ###
   fn sbm(block_sizes: List(Int), p_in_milli: Int, p_out_milli: Int, seed: Int) -> Graph =
     let labels: Map(Int, Int) = sbm_labels(block_sizes, 0, 0, no_int_map())
     let n: Int = Std.Map.size(labels)

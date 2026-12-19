@@ -28,10 +28,12 @@ mod Yog.IO
   use Yog.Graph
 
   # -- TGF --------------------------------------------------------------------
-  ## The graph in Trivial Graph Format.
-  ##
-  ## `id label` lines for every node, a `#` separator, then `from to` for every
-  ## edge.
+  ###
+  The graph in Trivial Graph Format.
+
+  `id label` lines for every node, a `#` separator, then `from to` for every
+  edge.
+  ###
   @total true
   fn to_tgf(g: Graph) -> String = Std.String.concat(tgf_nodes(Std.Map.keys(g.nodes)), Std.String.concat("#\n", tgf_edges(edges(g))))
 
@@ -55,9 +57,11 @@ mod Yog.IO
     %[a, b, _w] ->
       Std.String.concat(Std.String.from_int(a), Std.String.concat(" ", Std.String.concat(Std.String.from_int(b), "\n")))
 
-  ## Parse a TGF string into a directed graph.
-  ##
-  ## Returns `Error("...")` when a line is malformed.
+  ###
+  Parse a TGF string into a directed graph.
+
+  Returns `Error("...")` when a line is malformed.
+  ###
   fn from_tgf(text: String) -> Result(Graph, String) = tgf_walk(Std.String.lines(text), directed(), false)
 
   ## Walk the lines, switching to edge mode at `#`.
@@ -71,9 +75,9 @@ mod Yog.IO
         trimmed -> tgf_line(trimmed, rest, g, in_edges)
 
   ## Handle one non-blank line.
-  local fn tgf_line(line: String, rest: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = match in_edges
-    true  -> tgf_parse_edge(line, rest, g)
-    false -> tgf_parse_node(line, rest, g)
+  local fn tgf_line(line: String, rest: List(String), g: Graph, in_edges: Bool) -> Result(Graph, String) = pickup
+    in_edges -> tgf_parse_edge(line, rest, g)
+    else     -> tgf_parse_node(line, rest, g)
 
   ## Parse a node line: `id [label]`.
   local fn tgf_parse_node(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_once(line, " ")
@@ -188,10 +192,12 @@ mod Yog.IO
     None     -> "0 "
     Some(_w) -> "1 "
 
-  ## Parse a dense square adjacency matrix into a directed graph.
-  ##
-  ## Each non-blank line is a row of space-separated integers (`0` = no edge,
-  ## non-zero = edge with that weight). Nodes are indexed `0 .. n - 1`.
+  ###
+  Parse a dense square adjacency matrix into a directed graph.
+
+  Each non-blank line is a row of space-separated integers (`0` = no edge,
+  non-zero = edge with that weight). Nodes are indexed `0 .. n - 1`.
+  ###
   fn from_adjacency_matrix(text: String) -> Result(Graph, String) =
     let rows: List(List(String)) = matrix_parse_rows(Std.String.lines(text))
     matrix_build(rows, Std.List.length(rows), 0, directed())
@@ -221,9 +227,11 @@ mod Yog.IO
     [] ->
       Ok(g)
     [cols | rest] ->
-      match Std.List.length(cols) == n
-        false -> Error("non-square adjacency matrix")
-        true  -> matrix_build(rest, n, r + 1, matrix_add_row(cols, r, 0, add_node(g, r, r)))
+      pickup
+        Std.List.length(cols) == n ->
+          matrix_build(rest, n, r + 1, matrix_add_row(cols, r, 0, add_node(g, r, r)))
+        else ->
+          Error("non-square adjacency matrix")
 
   ## Add edges for row `r` across columns `0 .. n - 1`.
   local fn matrix_add_row(cols: List(String), r: Int, c: Int, g: Graph) -> Graph = match cols
@@ -231,6 +239,6 @@ mod Yog.IO
       g
     [tok | rest] ->
       let w: Int = Std.String.to_int(tok)
-      match w == 0
-        true  -> matrix_add_row(rest, r, c + 1, g)
-        false -> matrix_add_row(rest, r, c + 1, add_edge(add_node(g, c, c), r, c, w))
+      pickup
+        w == 0 -> matrix_add_row(rest, r, c + 1, g)
+        else   -> matrix_add_row(rest, r, c + 1, add_edge(add_node(g, c, c), r, c, w))

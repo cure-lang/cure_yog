@@ -26,10 +26,12 @@ mod Yog.Render
   use Yog.{Graph, Layout}
 
   # -- Graphviz DOT -----------------------------------------------------------
-  ## The graph in Graphviz DOT format.
-  ##
-  ## `digraph` for a directed graph, `graph` for an undirected one. Each node
-  ## and edge is one line.
+  ###
+  The graph in Graphviz DOT format.
+
+  `digraph` for a directed graph, `graph` for an undirected one. Each node
+  and edge is one line.
+  ###
   @total true
   fn to_dot(g: Graph) -> String = Std.String.concat(dot_head(g), dot_body(g))
 
@@ -65,14 +67,16 @@ mod Yog.Render
 
   ## The `[label="w"]` suffix, or empty when the weight is 1.
   @total true
-  local fn dot_weight(w: Int) -> String = match w == 1
-    true  -> ""
-    false -> Std.String.concat(" [label=\"", Std.String.concat(Std.String.from_int(w), "\"]"))
+  local fn dot_weight(w: Int) -> String = pickup
+    w == 1 -> ""
+    else   -> Std.String.concat(" [label=\"", Std.String.concat(Std.String.from_int(w), "\"]"))
 
   # -- Mermaid ----------------------------------------------------------------
-  ## The graph as a Mermaid `flowchart` block.
-  ##
-  ## `flowchart LR` for a directed graph, `flowchart TD` for an undirected one.
+  ###
+  The graph as a Mermaid `flowchart` block.
+
+  `flowchart LR` for a directed graph, `flowchart TD` for an undirected one.
+  ###
   @total true
   fn to_mermaid(g: Graph) -> String = Std.String.concat(mermaid_head(g), mermaid_body(g))
 
@@ -100,9 +104,9 @@ mod Yog.Render
 
   ## The arrow: `-->|w|` when the weight is not 1, else `-->`.
   @total true
-  local fn mermaid_arrow(w: Int) -> String = match w == 1
-    true  -> " --> "
-    false -> Std.String.concat(" -->|", Std.String.concat(Std.String.from_int(w), "| "))
+  local fn mermaid_arrow(w: Int) -> String = pickup
+    w == 1 -> " --> "
+    else   -> Std.String.concat(" -->|", Std.String.concat(Std.String.from_int(w), "| "))
 
   # -- ASCII ------------------------------------------------------------------
   ## A plain-text adjacency listing: one line per node, its neighbours after.

@@ -44,16 +44,17 @@ mod Yog.Property
   ###
 
   use Std.{Map, List, Result}
-  use Yog.Graph
-  use Yog.Traversal
+  use Yog.{Graph, Traversal}
 
   # -- Bipartite --------------------------------------------------------------
-  ## `true` when `g` is bipartite (2-colourable).
-  ##
-  ## A self-loop makes a graph non-bipartite immediately.
-  fn bipartite(g: Graph) -> Bool = match has_self_loop(g, Std.Map.keys(g.nodes))
-    true  -> false
-    false -> colour_all(Std.Map.keys(g.nodes), g, no_int_map())
+  ###
+  `true` when `g` is bipartite (2-colourable).
+
+  A self-loop makes a graph non-bipartite immediately.
+  ###
+  fn bipartite(g: Graph) -> Bool = pickup
+    has_self_loop(g, Std.Map.keys(g.nodes)) -> false
+    else                                    -> colour_all(Std.Map.keys(g.nodes), g, no_int_map())
 
   ## `true` when any node has an edge to itself.
   @total true
@@ -65,9 +66,9 @@ mod Yog.Property
     [] ->
       false
     [id | rest] ->
-      match Std.Map.has_key(neighbors(g, id), id)
-        true  -> true
-        false -> self_loop_walk(g, rest)
+      pickup
+        Std.Map.has_key(neighbors(g, id), id) -> true
+        else                                  -> self_loop_walk(g, rest)
 
   ## Colour every component; `true` when every one succeeds.
   local fn colour_all(ids: List(Int), g: Graph, colours: Map(Int, Int)) -> Bool = match ids
@@ -85,11 +86,13 @@ mod Yog.Property
   ## 2-colour the component containing `id`, or `None()` on a conflict.
   local fn colour_component(g: Graph, id: Int, colours: Map(Int, Int)) -> Option(Map(Int, Int)) = colour_loop(g, [id], Std.Map.put(colours, id, 0), colours)
 
-  ## The colouring loop: pop a node, colour its neighbours the opposite way.
-  ##
-  ## The frontier must receive only the **newly coloured** neighbours. Pushing
-  ## every neighbour (the obvious shortcut) re-enqueues already-coloured nodes
-  ## forever — the frontier never empties and the loop never terminates.
+  ###
+  The colouring loop: pop a node, colour its neighbours the opposite way.
+
+  The frontier must receive only the **newly coloured** neighbours. Pushing
+  every neighbour (the obvious shortcut) re-enqueues already-coloured nodes
+  forever — the frontier never empties and the loop never terminates.
+  ###
   local fn colour_loop(g: Graph, frontier: List(Int), colours: Map(Int, Int), base: Map(Int, Int)) -> Option(Map(Int, Int)) = match frontier
     [] ->
       Some(colours)
@@ -108,13 +111,15 @@ mod Yog.Property
     [] ->
       acc
     [v | rest] ->
-      match Std.Map.has_key(before, v)
-        true  -> nf_walk(rest, before, after, acc)
-        false -> nf_walk(rest, before, after, [v | acc])
+      pickup
+        Std.Map.has_key(before, v) -> nf_walk(rest, before, after, acc)
+        else                       -> nf_walk(rest, before, after, [v | acc])
 
-  ## Colour `u`'s neighbours the opposite of `u`'s colour.
-  ##
-  ## Returns `None()` when a neighbour is already coloured the same as `u`.
+  ###
+  Colour `u`'s neighbours the opposite of `u`'s colour.
+
+  Returns `None()` when a neighbour is already coloured the same as `u`.
+  ###
   @total true
   local fn colour_neighbours(g: Graph, u: Int, nbrs: List(Int), colours: Map(Int, Int)) -> Option(Map(Int, Int)) = colour_nbr_walk(nbrs, Std.Map.get_or(colours, u, 0), colours)
 
@@ -128,21 +133,23 @@ mod Yog.Property
         None() ->
           colour_nbr_walk(rest, mine, Std.Map.put(colours, v, 1 - mine))
         Some(c) ->
-          match c == mine
-            true  -> None()
-            false -> colour_nbr_walk(rest, mine, colours)
+          pickup
+            c == mine -> None()
+            else      -> colour_nbr_walk(rest, mine, colours)
 
   ## An empty `Map(Int, Int)`.
   @total true
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
   # -- Eulerian ---------------------------------------------------------------
-  ## `true` when `g` has an Eulerian circuit.
-  ##
-  ## Every node has even degree, and the edges are all in one component.
-  fn eulerian_circuit(g: Graph) -> Bool = match connected_edges(g)
-    false -> false
-    true  -> all_even(Std.Map.keys(g.nodes), g)
+  ###
+  `true` when `g` has an Eulerian circuit.
+
+  Every node has even degree, and the edges are all in one component.
+  ###
+  fn eulerian_circuit(g: Graph) -> Bool = pickup
+    connected_edges(g) -> all_even(Std.Map.keys(g.nodes), g)
+    else               -> false
 
   ## `true` when every node has even degree.
   @total true
@@ -154,9 +161,9 @@ mod Yog.Property
     [] ->
       true
     [id | rest] ->
-      match Std.Map.size(neighbors(g, id)) % 2 == 0
-        true  -> even_walk(g, rest)
-        false -> false
+      pickup
+        Std.Map.size(neighbors(g, id)) % 2 == 0 -> even_walk(g, rest)
+        else                                    -> false
 
   ## `true` when every node with an edge is reachable from the first such node.
   local fn connected_edges(g: Graph) -> Bool = match first_with_edge(Std.Map.keys(g.nodes), g)
@@ -173,9 +180,9 @@ mod Yog.Property
     [] ->
       None()
     [id | rest] ->
-      match Std.Map.size(neighbors(g, id)) > 0
-        true  -> Some(id)
-        false -> first_edge_walk(g, rest)
+      pickup
+        Std.Map.size(neighbors(g, id)) > 0 -> Some(id)
+        else                               -> first_edge_walk(g, rest)
 
   ## `true` when every node with an edge is in `reached`.
   @total true
@@ -191,9 +198,9 @@ mod Yog.Property
         true ->
           reach_walk(reached, g, rest)
         false ->
-          match in_list(reached, id)
-            true  -> reach_walk(reached, g, rest)
-            false -> false
+          pickup
+            in_list(reached, id) -> reach_walk(reached, g, rest)
+            else                 -> false
 
   ## `true` when `x` occurs in `xs`.
   @total true
@@ -201,16 +208,18 @@ mod Yog.Property
     [] ->
       false
     [h | t] ->
-      match h == x
-        true  -> true
-        false -> in_list(t, x)
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
 
-  ## `true` when `g` has an Eulerian path.
-  ##
-  ## Exactly zero or two nodes have odd degree, and the edges are connected.
-  fn eulerian_path(g: Graph) -> Bool = match connected_edges(g)
-    false -> false
-    true  -> odd_count_ok(Std.Map.keys(g.nodes), g, 0)
+  ###
+  `true` when `g` has an Eulerian path.
+
+  Exactly zero or two nodes have odd degree, and the edges are connected.
+  ###
+  fn eulerian_path(g: Graph) -> Bool = pickup
+    connected_edges(g) -> odd_count_ok(Std.Map.keys(g.nodes), g, 0)
+    else               -> false
 
   ## `true` when the number of odd-degree nodes is 0 or 2.
   @total true
@@ -222,54 +231,64 @@ mod Yog.Property
     [] ->
       acc == 0 or acc == 2
     [id | rest] ->
-      match Std.Map.size(neighbors(g, id)) % 2 == 1
-        true  -> odd_walk(g, rest, acc + 1)
-        false -> odd_walk(g, rest, acc)
+      pickup
+        Std.Map.size(neighbors(g, id)) % 2 == 1 -> odd_walk(g, rest, acc + 1)
+        else                                    -> odd_walk(g, rest, acc)
 
   # -- Cliques ----------------------------------------------------------------
-  ## Every maximal clique of `g`, as a list of node-id lists.
-  ##
-  ## Bron-Kerbosch with pivoting. A clique is maximal when no other node can be
-  ## added to it.
+  ###
+  Every maximal clique of `g`, as a list of node-id lists.
+
+  Bron-Kerbosch with pivoting. A clique is maximal when no other node can be
+  added to it.
+  ###
   fn maximal_cliques(g: Graph) -> List(List(Int)) = bk_loop(g, [], Std.Map.keys(g.nodes), [], [])
 
-  ## The Bron-Kerbosch loop.
-  ##
-  ## `r` is the clique being built, `p` the candidates, `x` the nodes already
-  ## considered. When both `p` and `x` are empty, `r` is a maximal clique.
-  local fn bk_loop(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match Std.List.length(p) == 0 and Std.List.length(x) == 0
-    true  -> [r | acc]
-    false -> bk_branch(g, r, p, x, acc)
+  ###
+  The Bron-Kerbosch loop.
+
+  `r` is the clique being built, `p` the candidates, `x` the nodes already
+  considered. When both `p` and `x` are empty, `r` is a maximal clique.
+  ###
+  local fn bk_loop(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = pickup
+    Std.List.length(p) == 0 and Std.List.length(x) == 0 -> [r | acc]
+    else -> bk_branch(g, r, p, x, acc)
 
   ## Branch on each candidate, pivoting to prune.
   local fn bk_branch(g: Graph, r: List(Int), p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = match pivot_of(g, Std.List.append(p, x), p)
     None        -> acc
     Some(pivot) -> bk_walk(g, r, p, p, x, pivot, acc)
 
-  ## Walk the candidates, recursing on each.
-  ##
-  ## `all` is the candidate set as it was when this `bk_walk` call started;
-  ## `todo` is the part still to iterate. The recursive call must intersect
-  ## with `all`, not with `todo`: `todo` has already been whittled down by the
-  ## earlier iterations, so using it loses every maximal clique containing a
-  ## candidate that was skipped or consumed earlier — a 4-path reported 2
-  ## cliques instead of 3.
+  ###
+  Walk the candidates, recursing on each.
+
+  `all` is the candidate set as it was when this `bk_walk` call started;
+  `todo` is the part still to iterate. The recursive call must intersect
+  with `all`, not with `todo`: `todo` has already been whittled down by the
+  earlier iterations, so using it loses every maximal clique containing a
+  candidate that was skipped or consumed earlier — a 4-path reported 2
+  cliques instead of 3.
+  ###
   local fn bk_walk(g: Graph, r: List(Int), all: List(Int), todo: List(Int), x: List(Int), pivot: Int, acc: List(List(Int))) -> List(List(Int)) = match todo
     [] ->
       acc
     [v | rest] ->
-      match Std.Map.has_key(neighbors(g, pivot), v)
-        true  -> bk_walk(g, r, all, rest, x, pivot, acc)
-        false -> bk_walk(g, r, all, rest, [v | x], pivot, bk_recurse(g, r, v, all, x, acc))
+      pickup
+        Std.Map.has_key(neighbors(g, pivot), v) ->
+          bk_walk(g, r, all, rest, x, pivot, acc)
+        else ->
+          bk_walk(g, r, all, rest, [v | x], pivot, bk_recurse(g, r, v, all, x, acc))
 
   ## Recurse with `v` added to the clique.
   local fn bk_recurse(g: Graph, r: List(Int), v: Int, p: List(Int), x: List(Int), acc: List(List(Int))) -> List(List(Int)) = bk_loop(g, [v | r], intersect(Std.Map.keys(neighbors(g, v)), p), intersect(Std.Map.keys(neighbors(g, v)), x), acc)
 
-  ## The pivot: the node in `candidates` with the most neighbours in `p`.
-  ##
-  ## The standard Bron-Kerbosch pivot counts neighbours **within the candidate
-  ## set**, not total degree. Using total degree (the obvious shortcut) still
-  ## gives a correct answer but prunes far less, which matters on dense graphs.
+  ###
+  The pivot: the node in `candidates` with the most neighbours in `p`.
+
+  The standard Bron-Kerbosch pivot counts neighbours **within the candidate
+  set**, not total degree. Using total degree (the obvious shortcut) still
+  gives a correct answer but prunes far less, which matters on dense graphs.
+  ###
   local fn pivot_of(g: Graph, candidates: List(Int), p: List(Int)) -> Option(Int) = pivot_walk(g, candidates, p, None())
 
   ## Walk the candidates, keeping the one with the most neighbours in `p`.
@@ -282,9 +301,9 @@ mod Yog.Property
     None ->
       Some(v)
     Some(b) ->
-      match degree_in(g, v, p) > degree_in(g, b, p)
-        true  -> Some(v)
-        false -> best
+      pickup
+        degree_in(g, v, p) > degree_in(g, b, p) -> Some(v)
+        else                                    -> best
 
   ## How many of `v`'s neighbours are in `p`.
   @total true
@@ -296,9 +315,9 @@ mod Yog.Property
     [] ->
       acc
     [id | rest] ->
-      match in_list(p, id)
-        true  -> count_in(rest, p, acc + 1)
-        false -> count_in(rest, p, acc)
+      pickup
+        in_list(p, id) -> count_in(rest, p, acc + 1)
+        else           -> count_in(rest, p, acc)
 
   ## The ids in `xs` that also occur in `ys`.
   @total true
@@ -310,9 +329,9 @@ mod Yog.Property
     [] ->
       acc
     [x | rest] ->
-      match in_list(ys, x)
-        true  -> inter_walk(rest, ys, [x | acc])
-        false -> inter_walk(rest, ys, acc)
+      pickup
+        in_list(ys, x) -> inter_walk(rest, ys, [x | acc])
+        else           -> inter_walk(rest, ys, acc)
 
   ## The largest clique of `g`.
   fn max_clique(g: Graph) -> List(Int) = largest_of(maximal_cliques(g), [])
@@ -323,33 +342,37 @@ mod Yog.Property
     [] ->
       best
     [c | rest] ->
-      match Std.List.length(c) > Std.List.length(best)
-        true  -> largest_of(rest, c)
-        false -> largest_of(rest, best)
+      pickup
+        Std.List.length(c) > Std.List.length(best) -> largest_of(rest, c)
+        else -> largest_of(rest, best)
 
   # -- Structure --------------------------------------------------------------
-  ## `true` when `g` is a tree: connected, and `E = V - 1`.
-  ##
-  ## The edge count is the *undirected* one (each edge once). `acyclic` (the
-  ## topological-sort test) is a **directed** notion: an undirected path stores
-  ## `0->1` and `1->0`, so it has a 2-cycle and `acyclic` reports `false`. A
-  ## tree therefore uses the undirected edge count instead.
+  ###
+  `true` when `g` is a tree: connected, and `E = V - 1`.
+
+  The edge count is the *undirected* one (each edge once). `acyclic` (the
+  topological-sort test) is a **directed** notion: an undirected path stores
+  `0->1` and `1->0`, so it has a 2-cycle and `acyclic` reports `false`. A
+  tree therefore uses the undirected edge count instead.
+  ###
   fn tree(g: Graph) -> Bool =
     let v = Std.Map.size(g.nodes)
-    match v == 0
-      true  -> false
-      false -> undirected_edge_count(g) == v - 1 and connected(g)
+    pickup
+      v == 0 -> false
+      else   -> undirected_edge_count(g) == v - 1 and connected(g)
 
-  ## `true` when `g` is a forest: every component is a tree.
-  ##
-  ## `E = V - c`, where `c` is the number of connected components — equivalently
-  ## `E <= V - 1` with no cycle. Checked as the undirected edge count against
-  ## the component count.
+  ###
+  `true` when `g` is a forest: every component is a tree.
+
+  `E = V - c`, where `c` is the number of connected components — equivalently
+  `E <= V - 1` with no cycle. Checked as the undirected edge count against
+  the component count.
+  ###
   fn forest(g: Graph) -> Bool =
     let v = Std.Map.size(g.nodes)
-    match v == 0
-      true  -> true
-      false -> undirected_edge_count(g) == v - component_count(g)
+    pickup
+      v == 0 -> true
+      else   -> undirected_edge_count(g) == v - component_count(g)
 
   ## The number of connected components.
   local fn component_count(g: Graph) -> Int = cc_count(Std.Map.keys(g.nodes), g, no_bool_map(), 0)
@@ -359,9 +382,9 @@ mod Yog.Property
     [] ->
       acc
     [id | rest] ->
-      match Std.Map.has_key(seen, id)
-        true  -> cc_count(rest, g, seen, acc)
-        false -> cc_count(rest, g, mark_all_ids(bfs(g, id), seen), acc + 1)
+      pickup
+        Std.Map.has_key(seen, id) -> cc_count(rest, g, seen, acc)
+        else                      -> cc_count(rest, g, mark_all_ids(bfs(g, id), seen), acc + 1)
 
   ## Mark every id in `ids` as seen.
   @total true
@@ -374,16 +397,18 @@ mod Yog.Property
   local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
 
   ## `true` when every node is reachable from every other.
-  fn connected(g: Graph) -> Bool = match Std.Map.size(g.nodes) == 0
-    true  -> false
-    false -> Std.List.length(bfs(g, Std.List.head(Std.Map.keys(g.nodes), 0))) == Std.Map.size(g.nodes)
+  fn connected(g: Graph) -> Bool = pickup
+    Std.Map.size(g.nodes) == 0 ->
+      false
+    else ->
+      Std.List.length(bfs(g, Std.List.head(Std.Map.keys(g.nodes), 0))) == Std.Map.size(g.nodes)
 
   ## `true` when every pair of distinct nodes is adjacent.
   fn complete(g: Graph) -> Bool =
     let n = Std.Map.size(g.nodes)
-    match n < 2
-      true  -> true
-      false -> all_degree_n_minus_1(Std.Map.keys(g.nodes), g, n - 1)
+    pickup
+      n < 2 -> true
+      else  -> all_degree_n_minus_1(Std.Map.keys(g.nodes), g, n - 1)
 
   ## `true` when every node has degree `n - 1`.
   @total true
@@ -395,23 +420,25 @@ mod Yog.Property
     [] ->
       true
     [id | rest] ->
-      match Std.Map.size(neighbors(g, id)) == d
-        true  -> deg_walk(g, rest, d)
-        false -> false
+      pickup
+        Std.Map.size(neighbors(g, id)) == d -> deg_walk(g, rest, d)
+        else                                -> false
 
   # -- Planarity (necessary conditions only) ----------------------------------
-  ## `true` when `g` passes the cheap planarity necessary conditions.
-  ##
-  ## Checks `E <= 3V - 6` (for `V >= 3`) and that the graph has no `K_5`
-  ## clique. Both are necessary for planarity; neither is sufficient. A `false`
-  ## result is definitive (the graph is not planar); a `true` result means "not
-  ## obviously non-planar", not "planar".
+  ###
+  `true` when `g` passes the cheap planarity necessary conditions.
+
+  Checks `E <= 3V - 6` (for `V >= 3`) and that the graph has no `K_5`
+  clique. Both are necessary for planarity; neither is sufficient. A `false`
+  result is definitive (the graph is not planar); a `true` result means "not
+  obviously non-planar", not "planar".
+  ###
   fn planar(g: Graph) -> Bool =
     let v = Std.Map.size(g.nodes)
     let e = undirected_edge_count(g)
-    match v >= 3 and e > 3 * v - 6
-      true  -> false
-      false -> Std.List.length(max_clique(g)) < 5
+    pickup
+      v >= 3 and e > 3 * v - 6 -> false
+      else                     -> Std.List.length(max_clique(g)) < 5
 
   ## The number of undirected edges: each edge counted once.
   local fn undirected_edge_count(g: Graph) -> Int = count_ordered(edges(g), 0)
@@ -424,9 +451,9 @@ mod Yog.Property
     [e | rest] ->
       match e
         %[a, b, _w] ->
-          match a < b
-            true  -> count_ordered(rest, acc + 1)
-            false -> count_ordered(rest, acc)
+          pickup
+            a < b -> count_ordered(rest, acc + 1)
+            else  -> count_ordered(rest, acc)
 
   # -- Greedy graph coloring --------------------------------------------------
   ## Greedy proper vertex coloring, assigning integer colors starting at `0`.
@@ -540,9 +567,11 @@ mod Yog.Property
             x <= y -> [x | merge_int_lists(ra, b)]
             else   -> [y | merge_int_lists(a, rb)]
 
-  ## `true` when `g1` and `g2` have identical sorted 1-WL hash multisets after
-  ## `rounds` iterations. Necessary (and much stronger than degree sequence) for
-  ## graph isomorphism.
+  ###
+  `true` when `g1` and `g2` have identical sorted 1-WL hash multisets after
+  `rounds` iterations. Necessary (and much stronger than degree sequence) for
+  graph isomorphism.
+  ###
   fn wl_equivalent(g1: Graph, g2: Graph, rounds: Int) -> Bool =
     let h1: List(Int) = sort_ints(Std.Map.values(wl_hash(g1, rounds)))
     let h2: List(Int) = sort_ints(Std.Map.values(wl_hash(g2, rounds)))
@@ -555,9 +584,11 @@ mod Yog.Property
     let ordered: List(Int) = Std.List.sort_by(node_ids(g), fn(u, v) -> Std.Map.size(neighbors(g, u)) > Std.Map.size(neighbors(g, v)))
     greedy_color_walk(ordered, g, no_int_map())
 
-  ## DSATUR (Degree of Saturation) vertex coloring: at each step colors the
-  ## uncolored node with the most distinct neighbor colors (tie-breaking by
-  ## highest degree).
+  ###
+  DSATUR (Degree of Saturation) vertex coloring: at each step colors the
+  uncolored node with the most distinct neighbor colors (tie-breaking by
+  highest degree).
+  ###
   fn dsatur_coloring(g: Graph) -> Map(Int, Int) = dsatur_loop(node_ids(g), g, no_int_map())
 
   local fn dsatur_loop(uncolored: List(Int), g: Graph, colors: Map(Int, Int)) -> Map(Int, Int) = match uncolored

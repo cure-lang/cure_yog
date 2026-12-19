@@ -29,10 +29,12 @@ mod Yog.Traversal
   use Yog.Graph
 
   # -- Breadth-first search ---------------------------------------------------
-  ## The nodes reachable from `source`, in breadth-first order.
-  ##
-  ## Each node appears exactly once. `source` is first, and is included even
-  ## when it has no edges.
+  ###
+  The nodes reachable from `source`, in breadth-first order.
+
+  Each node appears exactly once. `source` is first, and is included even
+  when it has no edges.
+  ###
   fn bfs(g: Graph, source: Int) -> List(Int) = bfs_loop(g, [source], seen_with(source), [])
 
   ## The BFS loop: pop the front of the frontier, enqueue its unseen neighbors.
@@ -53,17 +55,19 @@ mod Yog.Traversal
     [] ->
       Std.List.reverse(acc)
     [id | rest] ->
-      match Std.Map.has_key(seen, id)
-        true  -> keep_unseen(rest, seen, acc)
-        false -> keep_unseen(rest, seen, [id | acc])
+      pickup
+        Std.Map.has_key(seen, id) -> keep_unseen(rest, seen, acc)
+        else                      -> keep_unseen(rest, seen, [id | acc])
 
   ## A `seen` map containing just `id`.
   @total true
   local fn seen_with(id: Int) -> Map(Int, Bool) = Std.Map.put(no_bool_map(), id, true)
 
-  ## An empty `Map(Int, Bool)`.
-  ##
-  ## A typed wrapper: `Std.Map.new()` cannot infer its own type parameters.
+  ###
+  An empty `Map(Int, Bool)`.
+
+  A typed wrapper: `Std.Map.new()` cannot infer its own type parameters.
+  ###
   @total true
   local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
 
@@ -74,16 +78,20 @@ mod Yog.Traversal
     [id | rest] -> mark_all(rest, Std.Map.put(seen, id, true))
 
   # -- Depth-first search -----------------------------------------------------
-  ## The nodes reachable from `source`, in depth-first pre-order.
-  ##
-  ## Each node appears exactly once. The traversal goes as deep as it can
-  ## before backtracking.
+  ###
+  The nodes reachable from `source`, in depth-first pre-order.
+
+  Each node appears exactly once. The traversal goes as deep as it can
+  before backtracking.
+  ###
   fn dfs(g: Graph, source: Int) -> List(Int) = dfs_loop(g, [source], seen_with(source), [])
 
-  ## The DFS loop: pop the front of the stack, push its unseen neighbors.
-  ##
-  ## The neighbors are pushed in reverse so the first one is visited first,
-  ## which makes the order match the intuitive "follow the first edge" walk.
+  ###
+  The DFS loop: pop the front of the stack, push its unseen neighbors.
+
+  The neighbors are pushed in reverse so the first one is visited first,
+  which makes the order match the intuitive "follow the first edge" walk.
+  ###
   local fn dfs_loop(g: Graph, stack: List(Int), seen: Map(Int, Bool), acc: List(Int)) -> List(Int) = match stack
     [] ->
       Std.List.reverse(acc)
@@ -92,24 +100,28 @@ mod Yog.Traversal
       dfs_loop(g, Std.List.append(Std.List.reverse(fresh), rest), mark_all(fresh, seen), [u | acc])
 
   # -- Topological sort -------------------------------------------------------
-  ## A topological ordering of `g`, or `None()` when it has a cycle.
-  ##
-  ## Kahn's algorithm: repeatedly take a node with no remaining in-edges. The
-  ## result is `Some(order)` when every node is emitted, `None()` when some
-  ## nodes are left over — which means they form a cycle.
+  ###
+  A topological ordering of `g`, or `None()` when it has a cycle.
+
+  Kahn's algorithm: repeatedly take a node with no remaining in-edges. The
+  result is `Some(order)` when every node is emitted, `None()` when some
+  nodes are left over — which means they form a cycle.
+  ###
   fn topological_sort(g: Graph) -> Option(List(Int)) = kahn(g, Std.Map.keys(g.nodes), no_bool_map(), [])
 
-  ## The Kahn loop.
-  ##
-  ## `remaining` is the set of nodes not yet emitted; `placed` is the set
-  ## already emitted. Each round takes every node whose in-neighbors are all
-  ## placed.
-  ##
-  ## `ready` is passed as a parameter to `kahn_step` rather than bound with
-  ## `let`: Cure's `let` is substitution-based, so a `let`-bound list that a
-  ## closure captures is re-evaluated at each use. Here that made
-  ## `drop_ready`'s closure see a stale `ready` and drop the wrong nodes —
-  ## the sort silently lost a node. A function parameter is bound once.
+  ###
+  The Kahn loop.
+
+  `remaining` is the set of nodes not yet emitted; `placed` is the set
+  already emitted. Each round takes every node whose in-neighbors are all
+  placed.
+
+  `ready` is passed as a parameter to `kahn_step` rather than bound with
+  `let`: Cure's `let` is substitution-based, so a `let`-bound list that a
+  closure captures is re-evaluated at each use. Here that made
+  `drop_ready`'s closure see a stale `ready` and drop the wrong nodes —
+  the sort silently lost a node. A function parameter is bound once.
+  ###
   local fn kahn(g: Graph, remaining: List(Int), placed: Map(Int, Bool), acc: List(Int)) -> Option(List(Int)) = match remaining
     [] -> Some(Std.List.reverse(acc))
     _  -> kahn_step(g, remaining, ready_nodes(g, remaining, placed), placed, acc)
@@ -131,9 +143,11 @@ mod Yog.Traversal
     [] ->
       Std.List.reverse(acc)
     [id | rest] ->
-      match all_placed(Std.Map.keys(predecessors(g, id)), placed)
-        true  -> keep_ready(g, rest, placed, [id | acc])
-        false -> keep_ready(g, rest, placed, acc)
+      pickup
+        all_placed(Std.Map.keys(predecessors(g, id)), placed) ->
+          keep_ready(g, rest, placed, [id | acc])
+        else ->
+          keep_ready(g, rest, placed, acc)
 
   ## `true` when every id in `ids` is in `placed`.
   @total true
@@ -141,37 +155,41 @@ mod Yog.Traversal
     [] ->
       true
     [id | rest] ->
-      match Std.Map.has_key(placed, id)
-        true  -> all_placed(rest, placed)
-        false -> false
+      pickup
+        Std.Map.has_key(placed, id) -> all_placed(rest, placed)
+        else                        -> false
 
   ## `remaining` with every id in `ready` removed.
   @total true
   local fn drop_ready(remaining: List(Int), ready: List(Int)) -> List(Int) = Std.List.filter(remaining, fn(id) -> not_in(ready, id))
 
-  ## `true` when `x` does NOT occur in `xs`.
-  ##
-  ## Explicit recursion rather than `Std.List.contains`, which carries an
-  ## `Equatable(t)` constraint the implicit-argument solver cannot discharge
-  ## for `Int` inside a closure.
+  ###
+  `true` when `x` does NOT occur in `xs`.
+
+  Explicit recursion rather than `Std.List.contains`, which carries an
+  `Equatable(t)` constraint the implicit-argument solver cannot discharge
+  for `Int` inside a closure.
+  ###
   @total true
   local fn not_in(xs: List(Int), x: Int) -> Bool = match xs
     [] ->
       true
     [h | t] ->
-      match h == x
-        true  -> false
-        false -> not_in(t, x)
+      pickup
+        h == x -> false
+        else   -> not_in(t, x)
 
   # -- Reachability -----------------------------------------------------------
   ## `true` when `target` is reachable from `source`.
-  fn reachable(g: Graph, source: Int, target: Int) -> Bool = match not_in(bfs(g, source), target)
-    true  -> false
-    false -> true
+  fn reachable(g: Graph, source: Int, target: Int) -> Bool = pickup
+    not_in(bfs(g, source), target) -> false
+    else                           -> true
 
-  ## `true` when `g` has no cycles.
-  ##
-  ## A graph is acyclic exactly when its topological sort succeeds.
+  ###
+  `true` when `g` has no cycles.
+
+  A graph is acyclic exactly when its topological sort succeeds.
+  ###
   fn acyclic(g: Graph) -> Bool = match topological_sort(g)
     Some(_) -> true
     None()  -> false

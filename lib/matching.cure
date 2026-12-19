@@ -14,10 +14,12 @@ mod Yog.Matching
   @total true
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
-  ## Maximum cardinality matching of a bipartite graph.
-  ##
-  ## Returns `None()` if `g` is not bipartite; otherwise `Some(match_map)`
-  ## mapping each matched left-side node to its matched right-side partner.
+  ###
+  Maximum cardinality matching of a bipartite graph.
+
+  Returns `None()` if `g` is not bipartite; otherwise `Some(match_map)`
+  mapping each matched left-side node to its matched right-side partner.
+  ###
   fn bipartite_matching(g: Graph) -> Option(Map(Int, Int)) = pickup
     not bipartite(g) -> None()
     else             -> Some(run_bipartite_matching(g, two_color(g)))

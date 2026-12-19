@@ -131,7 +131,7 @@ mod Yog.Flow
       res
     else ->
       let prev: Int = Std.Map.get_or(parent, cur, source)
-      let res1: Map(Int, Map(Int, Int)) = add_cap(res, prev, cur, 0 - flow)
+      let res1: Map(Int, Map(Int, Int)) = add_cap(res, prev, cur, -flow)
       let res2: Map(Int, Map(Int, Int)) = add_cap(res1, cur, prev, flow)
       apply_augment(res2, parent, source, prev, flow)
 
@@ -196,7 +196,7 @@ mod Yog.Flow
   local fn dinic_dfs_try(sub: Tuple(Int, Map(Int, Map(Int, Int))), levels: Map(Int, Int), u: Int, du: Int, v: Int, sink: Int, avail: Int, more: List(Tuple(Int, Int))) -> Tuple(Int, Map(Int, Map(Int, Int))) = match sub
     %[pushed, res1] ->
       pickup
-        pushed > 0 -> %[pushed, add_cap(add_cap(res1, u, v, 0 - pushed), v, u, pushed)]
+        pushed > 0 -> %[pushed, add_cap(add_cap(res1, u, v, -pushed), v, u, pushed)]
         else       -> dinic_dfs_nbrs(res1, levels, u, du, sink, avail, more)
 
   # -- s-t Min-Cut ------------------------------------------------------------
@@ -359,9 +359,11 @@ mod Yog.Flow
     flow: Int
     cost: Int
 
-  ## Minimum-cost maximum flow from `source` to `sink` using Successive Shortest
-  ## Path (Bellman-Ford on residual costs). `cap_g` holds edge capacities and
-  ## `cost_g` holds per-unit costs for each edge.
+  ###
+  Minimum-cost maximum flow from `source` to `sink` using Successive Shortest
+  Path (Bellman-Ford on residual costs). `cap_g` holds edge capacities and
+  `cost_g` holds per-unit costs for each edge.
+  ###
   fn min_cost_max_flow(cap_g: Graph, cost_g: Graph, source: Int, sink: Int) -> MinCostFlowResult = pickup
     source == sink ->
       MinCostFlowResult{flow: 0, cost: 0}

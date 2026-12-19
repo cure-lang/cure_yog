@@ -45,10 +45,12 @@ mod Yog.PairingHeap
   use Std.List
   use Std.Result
 
-  ## A pairing heap over `Int` keys, carrying an `Int` payload.
-  ##
-  ## `Empty` is the null heap. `Node(key, value, children)` is a root whose
-  ## key is the minimum of the whole subtree.
+  ###
+  A pairing heap over `Int` keys, carrying an `Int` payload.
+
+  `Empty` is the null heap. `Node(key, value, children)` is a root whose
+  key is the minimum of the whole subtree.
+  ###
   type Heap = Empty | Node(Int, Int, List(Heap))
 
   # -- Construction -----------------------------------------------------------
@@ -70,13 +72,15 @@ mod Yog.PairingHeap
     Empty()       -> None()
     Node(k, v, _) -> Some(%[k, v])
 
-  ## Remove and return the minimum. O(log n) amortized.
-  ##
-  ## Returns `None()` for the empty heap. Otherwise the root's children are
-  ## paired left-to-right, then merged right-to-left — the two-pass pairing
-  ## that gives the heap its amortized bound.
-  ##
-  ## Runtime-only: it calls `merge_pairs`, which is partial (see its note).
+  ###
+  Remove and return the minimum. O(log n) amortized.
+
+  Returns `None()` for the empty heap. Otherwise the root's children are
+  paired left-to-right, then merged right-to-left — the two-pass pairing
+  that gives the heap its amortized bound.
+
+  Runtime-only: it calls `merge_pairs`, which is partial (see its note).
+  ###
   fn pop(h: Heap) -> Option(Tuple(Int, Int, Heap)) = match h
     Empty()              -> None()
     Node(k, v, children) -> Some(%[k, v, merge_pairs(children)])
@@ -97,48 +101,56 @@ mod Yog.PairingHeap
             ka <= kb -> Node(ka, va, [Node(kb, vb, cb) | ca])
             else     -> Node(kb, vb, [Node(ka, va, ca) | cb])
 
-  ## Pair the children of a popped root, then merge the results right-to-left.
-  ##
-  ## This is the two-pass pairing pass. `merge_pairs` consumes the list two
-  ## elements at a time, so the recursion is structural on `children`.
-  ##
-  ## Written with a nested `match` rather than a `[first, second | rest]`
-  ## pattern: a multi-element list pattern makes `cure fmt` fail its
-  ## round-trip verification (`formatted AST differs from original`), which
-  ## blocks `cure fmt --check`. The nested form is equivalent and formats
-  ## cleanly.
-  ## Not `@total true`: `merge_pairs` recurses on `rest`, a structural subterm
-  ## of `children`, but it also calls `merge`, which is `@total true` and
-  ## recurses through `merge_pairs`. The checker cannot close that cycle — the
-  ## descent passes through a function whose own descent it has not yet
-  ## certified. Runtime-only.
+  ###
+  Pair the children of a popped root, then merge the results right-to-left.
+
+  This is the two-pass pairing pass. `merge_pairs` consumes the list two
+  elements at a time, so the recursion is structural on `children`.
+
+  Written with a nested `match` rather than a `[first, second | rest]`
+  pattern: a multi-element list pattern makes `cure fmt` fail its
+  round-trip verification (`formatted AST differs from original`), which
+  blocks `cure fmt --check`. The nested form is equivalent and formats
+  cleanly.
+  Not `@total true`: `merge_pairs` recurses on `rest`, a structural subterm
+  of `children`, but it also calls `merge`, which is `@total true` and
+  recurses through `merge_pairs`. The checker cannot close that cycle — the
+  descent passes through a function whose own descent it has not yet
+  certified. Runtime-only.
+  ###
   local fn merge_pairs(children: List(Heap)) -> Heap
     | [] -> empty_heap()
     | [single] -> single
     | [first, second | rest] -> merge(merge(first, second), merge_pairs(rest))
 
-  ## Merge the tail of a child list, given the first element.
-  ##
-  ## Split out so the `[first, second | rest]` case is a two-argument function
-  ## head rather than a nested `match` — the nested form leaves the outer
-  ## match's result type unpinned (`E093`), and the multi-element list pattern
-  ## breaks `cure fmt`'s round-trip verification.
+  ###
+  Merge the tail of a child list, given the first element.
+
+  Split out so the `[first, second | rest]` case is a two-argument function
+  head rather than a nested `match` — the nested form leaves the outer
+  match's result type unpinned (`E093`), and the multi-element list pattern
+  breaks `cure fmt`'s round-trip verification.
+  ###
   local fn merge_rest(first: Heap, more: List(Heap)) -> Heap
     | first, [] -> first
     | first, [second | rest] -> merge(merge(first, second), merge_pairs(rest))
 
-  ## An empty heap, as a typed function.
-  ##
-  ## `Empty()` in a `match` arm has no expected type, and a `let` annotation
-  ## does not supply one. A wrapper with a declared return type does.
+  ###
+  An empty heap, as a typed function.
+
+  `Empty()` in a `match` arm has no expected type, and a `let` annotation
+  does not supply one. A wrapper with a declared return type does.
+  ###
   @total true
   local fn empty_heap() -> Heap = Empty()
 
   # -- Bulk operations --------------------------------------------------------
-  ## Build a heap from a list of `(key, value)` pairs.
-  ##
-  ## Inserting one at a time is O(n) total for the pushes, since each `push`
-  ## is O(1).
+  ###
+  Build a heap from a list of `(key, value)` pairs.
+
+  Inserting one at a time is O(n) total for the pushes, since each `push`
+  is O(1).
+  ###
   @total true
   fn from_list(pairs: List(Tuple(Int, Int))) -> Heap = Std.List.foldl(pairs, Empty(), fn(pair, acc) -> push_pair(acc, pair))
 
@@ -146,43 +158,51 @@ mod Yog.PairingHeap
   local fn push_pair(h: Heap, pair: Tuple(Int, Int)) -> Heap = match pair
     %[k, v] -> push(h, k, v)
 
-  ## Drain `h` into a list of `(key, value)` pairs in ascending key order.
-  ##
-  ## O(n log n). Delegates to `drain_from/1`, which is runtime-only (see its
-  ## note), so this function cannot carry `@total true` either.
+  ###
+  Drain `h` into a list of `(key, value)` pairs in ascending key order.
+
+  O(n log n). Delegates to `drain_from/1`, which is runtime-only (see its
+  note), so this function cannot carry `@total true` either.
+  ###
   fn to_sorted_list(h: Heap) -> List(Tuple(Int, Int)) = drain_from(h)
 
-  ## Drain `h` into a list of `(key, value)` pairs in ascending key order.
-  ##
-  ## O(n log n). The root is emitted first — it is the minimum — and the
-  ## remaining elements come from re-merging the root's children. Merging
-  ## (rather than concatenating the children's own sorted lists) is what
-  ## restores the heap order: siblings are unordered relative to each other,
-  ## only parent <= child is guaranteed.
-  ##
-  ## `merge_pairs(children)` is a computed value, so the recursion on it is
-  ## not structurally decreasing and this function cannot carry `@total true`.
-  ## It is a runtime-only function, which is exactly the case the compiler
-  ## note describes: only compile-time computation requires totality.
+  ###
+  Drain `h` into a list of `(key, value)` pairs in ascending key order.
+
+  O(n log n). The root is emitted first — it is the minimum — and the
+  remaining elements come from re-merging the root's children. Merging
+  (rather than concatenating the children's own sorted lists) is what
+  restores the heap order: siblings are unordered relative to each other,
+  only parent <= child is guaranteed.
+
+  `merge_pairs(children)` is a computed value, so the recursion on it is
+  not structurally decreasing and this function cannot carry `@total true`.
+  It is a runtime-only function, which is exactly the case the compiler
+  note describes: only compile-time computation requires totality.
+  ###
   local fn drain_from(h: Heap) -> List(Tuple(Int, Int)) = match h
     Empty()              -> []
     Node(k, v, children) -> [%[k, v] | drain_from(merge_pairs(children))]
 
-  ## The number of elements in `h`.
-  ##
-  ## O(n) — a pairing heap does not track its size, and threading a counter
-  ## through `merge` would cost the O(1) push that makes the structure worth
-  ## using. Callers that need the size should keep their own count.
+  ###
+  The number of elements in `h`.
+
+  O(n) — a pairing heap does not track its size, and threading a counter
+  through `merge` would cost the O(1) push that makes the structure worth
+  using. Callers that need the size should keep their own count.
+  ###
   @total true
   fn size(h: Heap) -> Int = match h
     Empty()              -> 0
     Node(_, _, children) -> 1 + size_children(children)
 
-  ## Sum the sizes of every child subtree.
-  ##
-  ## Written as an explicit structural recursion rather than a `foldl` over
-  ## `children`: a lambda passed to `foldl` hides the descent from the
-  ## termination checker, so `size` would not certify.
+  ###
+  Sum the sizes of every child subtree.
+
+  Written as an explicit structural recursion rather than a `foldl` over
+  `children`: a lambda passed to `foldl` hides the descent from the
+  termination checker, so `size` would not certify.
+  ###
   @total true
   local fn size_children(children: List(Heap)) -> Int = match children
     []         -> 0
