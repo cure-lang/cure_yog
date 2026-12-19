@@ -1,0 +1,37 @@
+mod Yog.MatchingTest
+  ###
+  Tests for `Yog.Matching`.
+  ###
+
+  use Std.{Test, List}
+  use Yog.{Graph, Generator, Matching}
+
+  fn test_k22_matching_size() -> Unit = match matching_size(complete_bipartite(2, 2))
+    None()  -> Std.Test.assert(false)
+    Some(k) -> Std.Test.assert_eq(k, 2)
+
+  fn test_k33_perfect_matching() -> Unit = Std.Test.assert(is_perfect_matching(complete_bipartite(3, 3)))
+
+  fn test_k23_not_perfect() -> Unit = Std.Test.assert(not is_perfect_matching(complete_bipartite(2, 3)))
+
+  fn test_k23_matching_size() -> Unit = match matching_size(complete_bipartite(2, 3))
+    None()  -> Std.Test.assert(false)
+    Some(k) -> Std.Test.assert_eq(k, 2)
+
+  fn test_star_matching_size_is_one() -> Unit = match matching_size(star(5))
+    None()  -> Std.Test.assert(false)
+    Some(k) -> Std.Test.assert_eq(k, 1)
+
+  fn test_triangle_not_bipartite() -> Unit = match bipartite_matching(complete(3))
+    None()  -> Std.Test.assert(true)
+    Some(_) -> Std.Test.assert(false)
+
+  fn test_path4_perfect_matching() -> Unit = Std.Test.assert(is_perfect_matching(path(4)))
+
+  fn test_path3_matching_size() -> Unit = match matching_size(path(3))
+    None()  -> Std.Test.assert(false)
+    Some(k) -> Std.Test.assert_eq(k, 1)
+
+  fn test_greedy_matching_k4() -> Unit = Std.Test.assert_eq(Std.List.length(greedy_matching(complete(4))), 2)
+
+  fn test_greedy_matching_empty() -> Unit = Std.Test.assert_eq(Std.List.length(greedy_matching(undirected())), 0)

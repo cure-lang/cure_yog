@@ -1,0 +1,354 @@
+mod Yog.Flow
+  ###
+  Network flow and minimum cut algorithms.
+
+  - **Edmonds-Karp** — BFS augmenting paths for maximum s-t flow.
+  - **Dinic** — level-graph BFS + blocking-flow DFS for maximum s-t flow.
+  - **s-t Min-Cut** — source/sink partition from the final residual graph.
+  - **Stoer-Wagner** — global minimum cut on undirected weighted graphs.
+  - **Edge-disjoint paths** — maximum count via unit-capacity max-flow.
+  ###
+
+  use Std.{Map, List}
+  use Yog.Graph
+
+  ## Maximum s-t flow result, including the final residual adjacency map.
+  rec FlowResult
+    max_flow: Int
+    residual: Map(Int, Map(Int, Int))
+
+  ## Minimum cut partition and total cut weight.
+  rec MinCutResult
+    cut_weight: Int
+    source_side: List(Int)
+    sink_side: List(Int)
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  @total true
+  local fn no_adj_map() -> Map(Int, Map(Int, Int)) = Std.Map.new()
+
+  @total true
+  local fn no_list_map() -> Map(Int, List(Int)) = Std.Map.new()
+
+  ## Build initial residual capacity map from `g`'s edges.
+  @total true
+  local fn build_residual(g: Graph) -> Map(Int, Map(Int, Int)) = add_res_edges(edges(g), no_adj_map())
+
+  @total true
+  local fn add_res_edges(es: List(Tuple(Int, Int, Int)), res: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    []         -> res
+    [e | rest] -> add_res_edges(rest, add_res_one(e, res))
+
+  @total true
+  local fn add_res_one(e: Tuple(Int, Int, Int), res: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match e
+    %[u, v, w] ->
+      pickup
+        u == v -> res
+        w <= 0 -> res
+        else   -> ensure_rev(add_cap(res, u, v, w), v, u)
+
+  @total true
+  local fn get_cap(res: Map(Int, Map(Int, Int)), u: Int, v: Int) -> Int = match Std.Map.fetch(res, u)
+    None()  -> 0
+    Some(m) -> Std.Map.get_or(m, v, 0)
+
+  @total true
+  local fn set_cap(res: Map(Int, Map(Int, Int)), u: Int, v: Int, cap: Int) -> Map(Int, Map(Int, Int)) = match Std.Map.fetch(res, u)
+    None()  -> Std.Map.put(res, u, Std.Map.put(no_int_map(), v, cap))
+    Some(m) -> Std.Map.put(res, u, Std.Map.put(m, v, cap))
+
+  @total true
+  local fn add_cap(res: Map(Int, Map(Int, Int)), u: Int, v: Int, delta: Int) -> Map(Int, Map(Int, Int)) = set_cap(res, u, v, get_cap(res, u, v) + delta)
+
+  @total true
+  local fn ensure_rev(res: Map(Int, Map(Int, Int)), v: Int, u: Int) -> Map(Int, Map(Int, Int)) = match Std.Map.fetch(res, v)
+    None() ->
+      Std.Map.put(res, v, Std.Map.put(no_int_map(), u, 0))
+    Some(m) ->
+      pickup
+        Std.Map.has_key(m, u) -> res
+        else                  -> Std.Map.put(res, v, Std.Map.put(m, u, 0))
+
+  @total true
+  local fn res_nbrs(res: Map(Int, Map(Int, Int)), u: Int) -> List(Tuple(Int, Int)) = match Std.Map.fetch(res, u)
+    None()  -> []
+    Some(m) -> Std.Map.entries(m)
+
+  # -- Edmonds-Karp -----------------------------------------------------------
+  ## Maximum flow from `source` to `sink` using Edmonds-Karp (BFS augmenting paths).
+  fn edmonds_karp(g: Graph, source: Int, sink: Int) -> FlowResult = pickup
+    source == sink -> FlowResult{max_flow: 0, residual: build_residual(g)}
+    else           -> ek_loop(build_residual(g), source, sink, 0)
+
+  local fn ek_loop(res: Map(Int, Map(Int, Int)), source: Int, sink: Int, total: Int) -> FlowResult = match ek_bfs(res, [source], sink, Std.Map.put(no_int_map(), source, source))
+    None()       -> FlowResult{max_flow: total, residual: res}
+    Some(parent) -> ek_augment(res, source, sink, parent, total)
+
+  local fn ek_augment(res: Map(Int, Map(Int, Int)), source: Int, sink: Int, parent: Map(Int, Int), total: Int) -> FlowResult =
+    let bottle: Int = path_bottleneck(res, parent, source, sink, 1000000000)
+    ek_loop(apply_augment(res, parent, source, sink, bottle), source, sink, total + bottle)
+
+  local fn ek_bfs(res: Map(Int, Map(Int, Int)), queue: List(Int), sink: Int, parent: Map(Int, Int)) -> Option(Map(Int, Int)) = match queue
+    [] ->
+      None()
+    [u | rest] ->
+      pickup
+        u == sink -> Some(parent)
+        else      -> ek_bfs_expand(res, rest, sink, u, res_nbrs(res, u), parent, [])
+
+  local fn ek_bfs_expand(res: Map(Int, Map(Int, Int)), rest: List(Int), sink: Int, u: Int, nbrs: List(Tuple(Int, Int)), parent: Map(Int, Int), added: List(Int)) -> Option(Map(Int, Int)) = match nbrs
+    []         -> ek_bfs(res, Std.List.append(rest, Std.List.reverse(added)), sink, parent)
+    [e | more] -> ek_bfs_one(res, rest, sink, u, e, more, parent, added)
+
+  local fn ek_bfs_one(res: Map(Int, Map(Int, Int)), rest: List(Int), sink: Int, u: Int, e: Tuple(Int, Int), more: List(Tuple(Int, Int)), parent: Map(Int, Int), added: List(Int)) -> Option(Map(Int, Int)) = match e
+    %[v, cap] ->
+      pickup
+        cap <= 0 or Std.Map.has_key(parent, v) ->
+          ek_bfs_expand(res, rest, sink, u, more, parent, added)
+        v == sink ->
+          Some(Std.Map.put(parent, v, u))
+        else ->
+          ek_bfs_expand(res, rest, sink, u, more, Std.Map.put(parent, v, u), [v | added])
+
+  local fn path_bottleneck(res: Map(Int, Map(Int, Int)), parent: Map(Int, Int), source: Int, cur: Int, best: Int) -> Int = pickup
+    cur == source ->
+      best
+    else ->
+      let prev: Int = Std.Map.get_or(parent, cur, source)
+      let cap: Int = get_cap(res, prev, cur)
+      let next_best: Int = min_int(best, cap)
+      path_bottleneck(res, parent, source, prev, next_best)
+
+  @total true
+  local fn min_int(a: Int, b: Int) -> Int = pickup
+    a < b -> a
+    else  -> b
+
+  local fn apply_augment(res: Map(Int, Map(Int, Int)), parent: Map(Int, Int), source: Int, cur: Int, flow: Int) -> Map(Int, Map(Int, Int)) = pickup
+    cur == source ->
+      res
+    else ->
+      let prev: Int = Std.Map.get_or(parent, cur, source)
+      let res1: Map(Int, Map(Int, Int)) = add_cap(res, prev, cur, 0 - flow)
+      let res2: Map(Int, Map(Int, Int)) = add_cap(res1, cur, prev, flow)
+      apply_augment(res2, parent, source, prev, flow)
+
+  # -- Dinic ------------------------------------------------------------------
+  ## Maximum flow from `source` to `sink` using Dinic's algorithm.
+  fn dinic(g: Graph, source: Int, sink: Int) -> FlowResult = pickup
+    source == sink -> FlowResult{max_flow: 0, residual: build_residual(g)}
+    else           -> dinic_phase(build_residual(g), source, sink, 0)
+
+  local fn dinic_phase(res: Map(Int, Map(Int, Int)), source: Int, sink: Int, total: Int) -> FlowResult =
+    let levels: Map(Int, Int) = dinic_bfs(res, [source], Std.Map.put(no_int_map(), source, 0))
+    pickup
+      Std.Map.has_key(levels, sink) -> dinic_blocking(res, levels, source, sink, total)
+      else                          -> FlowResult{max_flow: total, residual: res}
+
+  local fn dinic_bfs(res: Map(Int, Map(Int, Int)), queue: List(Int), levels: Map(Int, Int)) -> Map(Int, Int) = match queue
+    [] ->
+      levels
+    [u | rest] ->
+      dinic_bfs_expand(res, rest, u, Std.Map.get_or(levels, u, 0), res_nbrs(res, u), levels, [])
+
+  local fn dinic_bfs_expand(res: Map(Int, Map(Int, Int)), rest: List(Int), u: Int, du: Int, nbrs: List(Tuple(Int, Int)), levels: Map(Int, Int), added: List(Int)) -> Map(Int, Int) = match nbrs
+    []         -> dinic_bfs(res, Std.List.append(rest, Std.List.reverse(added)), levels)
+    [e | more] -> dinic_bfs_one(res, rest, u, du, e, more, levels, added)
+
+  local fn dinic_bfs_one(res: Map(Int, Map(Int, Int)), rest: List(Int), u: Int, du: Int, e: Tuple(Int, Int), more: List(Tuple(Int, Int)), levels: Map(Int, Int), added: List(Int)) -> Map(Int, Int) = match e
+    %[v, cap] ->
+      pickup
+        cap <= 0 or Std.Map.has_key(levels, v) ->
+          dinic_bfs_expand(res, rest, u, du, more, levels, added)
+        else ->
+          dinic_bfs_expand(res, rest, u, du, more, Std.Map.put(levels, v, du + 1), [v | added])
+
+  local fn dinic_blocking(res: Map(Int, Map(Int, Int)), levels: Map(Int, Int), source: Int, sink: Int, total: Int) -> FlowResult = dinic_after_dfs(dinic_dfs(res, levels, source, sink, 1000000000), levels, source, sink, total)
+
+  local fn dinic_after_dfs(step: Tuple(Int, Map(Int, Map(Int, Int))), levels: Map(Int, Int), source: Int, sink: Int, total: Int) -> FlowResult = match step
+    %[pushed, res2] ->
+      pickup
+        pushed == 0 -> dinic_phase(res2, source, sink, total)
+        else        -> dinic_blocking(res2, levels, source, sink, total + pushed)
+
+  local fn dinic_dfs(res: Map(Int, Map(Int, Int)), levels: Map(Int, Int), u: Int, sink: Int, avail: Int) -> Tuple(Int, Map(Int, Map(Int, Int))) = pickup
+    u == sink ->
+      %[avail, res]
+    avail == 0 ->
+      %[0, res]
+    else ->
+      dinic_dfs_nbrs(res, levels, u, Std.Map.get_or(levels, u, 0), sink, avail, res_nbrs(res, u))
+
+  local fn dinic_dfs_nbrs(res: Map(Int, Map(Int, Int)), levels: Map(Int, Int), u: Int, du: Int, sink: Int, avail: Int, nbrs: List(Tuple(Int, Int))) -> Tuple(Int, Map(Int, Map(Int, Int))) = match nbrs
+    []         -> %[0, res]
+    [e | more] -> dinic_dfs_one(res, levels, u, du, sink, avail, e, more)
+
+  local fn dinic_dfs_one(res: Map(Int, Map(Int, Int)), levels: Map(Int, Int), u: Int, du: Int, sink: Int, avail: Int, e: Tuple(Int, Int), more: List(Tuple(Int, Int))) -> Tuple(Int, Map(Int, Map(Int, Int))) = match e
+    %[v, cap] ->
+      pickup
+        cap <= 0 or Std.Map.get_or(levels, v, -1) != du + 1 ->
+          dinic_dfs_nbrs(res, levels, u, du, sink, avail, more)
+        else ->
+          dinic_dfs_try(dinic_dfs(res, levels, v, sink, min_int(avail, cap)), levels, u, du, v, sink, avail, more)
+
+  local fn dinic_dfs_try(sub: Tuple(Int, Map(Int, Map(Int, Int))), levels: Map(Int, Int), u: Int, du: Int, v: Int, sink: Int, avail: Int, more: List(Tuple(Int, Int))) -> Tuple(Int, Map(Int, Map(Int, Int))) = match sub
+    %[pushed, res1] ->
+      pickup
+        pushed > 0 -> %[pushed, add_cap(add_cap(res1, u, v, 0 - pushed), v, u, pushed)]
+        else       -> dinic_dfs_nbrs(res1, levels, u, du, sink, avail, more)
+
+  # -- s-t Min-Cut ------------------------------------------------------------
+  ## Minimum s-t cut via max-flow / min-cut theorem.
+  fn min_cut(g: Graph, source: Int, sink: Int) -> MinCutResult =
+    let fr: FlowResult = edmonds_karp(g, source, sink)
+    let reach: Map(Int, Int) = dinic_bfs(fr.residual, [source], Std.Map.put(no_int_map(), source, 0))
+    let all: List(Int) = node_ids(g)
+    MinCutResult{cut_weight: fr.max_flow, source_side: filter_in_map(all, reach, true), sink_side: filter_in_map(all, reach, false)}
+
+  @total true
+  local fn filter_in_map(ids: List(Int), m: Map(Int, Int), want: Bool) -> List(Int) = match ids
+    [] ->
+      []
+    [x | rest] ->
+      pickup
+        Std.Map.has_key(m, x) == want -> [x | filter_in_map(rest, m, want)]
+        else                          -> filter_in_map(rest, m, want)
+
+  # -- Edge-disjoint paths ----------------------------------------------------
+  ## Maximum number of edge-disjoint paths from `source` to `sink`.
+  fn edge_disjoint_path_count(g: Graph, source: Int, sink: Int) -> Int = edmonds_karp(map_edges(g, fn(_w) -> 1), source, sink).max_flow
+
+  # -- Stoer-Wagner Global Min-Cut --------------------------------------------
+  ## Global minimum cut of an undirected weighted graph using Stoer-Wagner.
+  fn stoer_wagner(g: Graph) -> MinCutResult =
+    let ids: List(Int) = node_ids(g)
+    pickup
+      Std.List.length(ids) < 2 ->
+        MinCutResult{cut_weight: 0, source_side: ids, sink_side: []}
+      else ->
+        sw_loop(ids, init_sw_weights(g), init_sw_members(ids, no_list_map()), 1000000000, [], ids)
+
+  @total true
+  local fn init_sw_members(ids: List(Int), acc: Map(Int, List(Int))) -> Map(Int, List(Int)) = match ids
+    []         -> acc
+    [x | rest] -> init_sw_members(rest, Std.Map.put(acc, x, [x]))
+
+  @total true
+  local fn init_sw_weights(g: Graph) -> Map(Int, Map(Int, Int)) = sw_add_edges(edges(g), no_adj_map())
+
+  @total true
+  local fn sw_add_edges(es: List(Tuple(Int, Int, Int)), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    []         -> acc
+    [e | rest] -> sw_add_edges(rest, sw_add_one(e, acc))
+
+  @total true
+  local fn sw_add_one(e: Tuple(Int, Int, Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match e
+    %[u, v, w] ->
+      pickup
+        u == v -> acc
+        else   -> set_cap(acc, u, v, w)
+
+  local fn sw_loop(active: List(Int), weights: Map(Int, Map(Int, Int)), members: Map(Int, List(Int)), best_w: Int, best_cut: List(Int), all_nodes: List(Int)) -> MinCutResult = pickup
+    Std.List.length(active) <= 1 ->
+      sw_finish(best_w, best_cut, all_nodes)
+    else ->
+      sw_after_phase(sw_mas(active, weights), active, weights, members, best_w, best_cut, all_nodes)
+
+  local fn sw_finish(best_w: Int, best_cut: List(Int), all_nodes: List(Int)) -> MinCutResult = MinCutResult{cut_weight: best_w, source_side: best_cut, sink_side: list_diff(all_nodes, best_cut)}
+
+  @total true
+  local fn list_diff(xs: List(Int), drop: List(Int)) -> List(Int) = match xs
+    [] ->
+      []
+    [x | rest] ->
+      pickup
+        in_list(drop, x) -> list_diff(rest, drop)
+        else             -> [x | list_diff(rest, drop)]
+
+  @total true
+  local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
+
+  ## Maximum Adjacency Search: returns `%[s, t, cut_of_phase_weight]`.
+  local fn sw_mas(active: List(Int), weights: Map(Int, Map(Int, Int))) -> Tuple(Int, Int, Int) = match active
+    [] ->
+      %[0, 0, 0]
+    [first | rest] ->
+      sw_mas_loop(rest, weights, first, first, init_conn(rest, first, weights, no_int_map()))
+
+  @total true
+  local fn init_conn(rem: List(Int), first: Int, weights: Map(Int, Map(Int, Int)), acc: Map(Int, Int)) -> Map(Int, Int) = match rem
+    []         -> acc
+    [x | rest] -> init_conn(rest, first, weights, Std.Map.put(acc, x, get_cap(weights, first, x)))
+
+  local fn sw_mas_loop(rem: List(Int), weights: Map(Int, Map(Int, Int)), prev: Int, last: Int, conn: Map(Int, Int)) -> Tuple(Int, Int, Int) = match rem
+    [] ->
+      %[prev, last, 0]
+    [only] ->
+      %[last, only, Std.Map.get_or(conn, only, 0)]
+    _ ->
+      let next: Int = pick_max_conn(rem, conn, -1, -1)
+      let rem2: List(Int) = remove_id(rem, next)
+      let conn2: Map(Int, Int) = bump_conn(rem2, next, weights, conn)
+      sw_mas_loop(rem2, weights, last, next, conn2)
+
+  @total true
+  local fn pick_max_conn(rem: List(Int), conn: Map(Int, Int), best_id: Int, best_v: Int) -> Int = match rem
+    [] ->
+      best_id
+    [x | rest] ->
+      let v: Int = Std.Map.get_or(conn, x, 0)
+      pickup
+        v > best_v -> pick_max_conn(rest, conn, x, v)
+        else       -> pick_max_conn(rest, conn, best_id, best_v)
+
+  @total true
+  local fn remove_id(xs: List(Int), target: Int) -> List(Int) = match xs
+    [] ->
+      []
+    [x | rest] ->
+      pickup
+        x == target -> rest
+        else        -> [x | remove_id(rest, target)]
+
+  @total true
+  local fn bump_conn(rem: List(Int), added: Int, weights: Map(Int, Map(Int, Int)), conn: Map(Int, Int)) -> Map(Int, Int) = match rem
+    [] ->
+      conn
+    [x | rest] ->
+      bump_conn(rest, added, weights, Std.Map.put(conn, x, Std.Map.get_or(conn, x, 0) + get_cap(weights, added, x)))
+
+  local fn sw_after_phase(phase: Tuple(Int, Int, Int), active: List(Int), weights: Map(Int, Map(Int, Int)), members: Map(Int, List(Int)), best_w: Int, best_cut: List(Int), all_nodes: List(Int)) -> MinCutResult = match phase
+    %[s, t, cut_w] ->
+      let t_members: List(Int) = Std.Map.get_or(members, t, [t])
+      let next_best_w: Int = min_int(best_w, cut_w)
+      let next_best_cut: List(Int) = pick_cut(cut_w < best_w, t_members, best_cut)
+      let active2: List(Int) = remove_id(active, t)
+      let members2: Map(Int, List(Int)) = Std.Map.put(members, s, Std.List.append(Std.Map.get_or(members, s, [s]), t_members))
+      let weights2: Map(Int, Map(Int, Int)) = sw_merge_nodes(active2, s, t, weights)
+      sw_loop(active2, weights2, members2, next_best_w, next_best_cut, all_nodes)
+
+  @total true
+  local fn pick_cut(take_new: Bool, a: List(Int), b: List(Int)) -> List(Int) = pickup
+    take_new -> a
+    else     -> b
+
+  @total true
+  local fn sw_merge_nodes(active: List(Int), s: Int, t: Int, weights: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match active
+    [] ->
+      weights
+    [x | rest] ->
+      pickup
+        x == s ->
+          sw_merge_nodes(rest, s, t, weights)
+        else ->
+          let w_tx: Int = get_cap(weights, t, x)
+          let w_sx: Int = get_cap(weights, s, x) + w_tx
+          sw_merge_nodes(rest, s, t, set_cap(set_cap(weights, s, x, w_sx), x, s, w_sx))

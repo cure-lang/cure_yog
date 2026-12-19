@@ -156,3 +156,14 @@ mod Yog.PropertyTest
 
   ## A 4-cycle is planar.
   fn test_cycle4_planar() -> Unit = Std.Test.assert(planar(cycle4()))
+
+  # -- Greedy coloring & Weisfeiler-Lehman ------------------------------------
+  fn test_coloring_k4_uses_4_colors() -> Unit = Std.Test.assert_eq(chromatic_number_upper(complete_n(4)), 4)
+
+  fn test_coloring_path4_uses_2_colors() -> Unit = Std.Test.assert_eq(chromatic_number_upper(path4()), 2)
+
+  fn test_coloring_empty() -> Unit = Std.Test.assert_eq(chromatic_number_upper(undirected()), 0)
+
+  fn test_wl_equivalent_reflexive() -> Unit = Std.Test.assert(wl_equivalent(cycle4(), cycle4(), 3))
+
+  fn test_wl_distinguishes_non_isomorphic() -> Unit = Std.Test.assert(not wl_equivalent(cycle4(), complete_n(4), 3))

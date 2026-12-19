@@ -1,0 +1,129 @@
+mod Yog.Matching
+  ###
+  Graph matching algorithms.
+
+  - **Bipartite maximum matching** — augmenting-path algorithm (Kuhn /
+    Hopcroft-Karp style) on 2-colored bipartite graphs.
+  - **Greedy maximal matching** — linear-time maximal matching on arbitrary
+    undirected graphs.
+  ###
+
+  use Std.{Map, List}
+  use Yog.{Graph, Property}
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  ## Maximum cardinality matching of a bipartite graph.
+  ##
+  ## Returns `None()` if `g` is not bipartite; otherwise `Some(match_map)`
+  ## mapping each matched left-side node to its matched right-side partner.
+  fn bipartite_matching(g: Graph) -> Option(Map(Int, Int)) = pickup
+    not bipartite(g) -> None()
+    else             -> Some(run_bipartite_matching(g, two_color(g)))
+
+  ## Cardinality of a maximum bipartite matching, or `None()` if not bipartite.
+  fn matching_size(g: Graph) -> Option(Int) = match bipartite_matching(g)
+    None()  -> None()
+    Some(m) -> Some(Std.Map.size(m))
+
+  ## `true` when `g` is bipartite and admits a perfect matching covering all nodes.
+  fn is_perfect_matching(g: Graph) -> Bool = match matching_size(g)
+    None()  -> false
+    Some(k) -> k * 2 == node_count(g)
+
+  ## 2-color a bipartite graph into `0` (left) and `1` (right).
+  local fn two_color(g: Graph) -> Map(Int, Int) = color_all(node_ids(g), g, no_int_map())
+
+  local fn color_all(ids: List(Int), g: Graph, colors: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      colors
+    [v | rest] ->
+      pickup
+        Std.Map.has_key(colors, v) -> color_all(rest, g, colors)
+        else                       -> color_all(rest, g, color_bfs(g, [v], Std.Map.put(colors, v, 0)))
+
+  local fn color_bfs(g: Graph, queue: List(Int), colors: Map(Int, Int)) -> Map(Int, Int) = match queue
+    [] ->
+      colors
+    [u | rest] ->
+      color_nbrs(g, rest, Std.Map.keys(neighbors(g, u)), 1 - Std.Map.get_or(colors, u, 0), colors, [])
+
+  local fn color_nbrs(g: Graph, rest: List(Int), nbrs: List(Int), next_c: Int, colors: Map(Int, Int), added: List(Int)) -> Map(Int, Int) = match nbrs
+    [] ->
+      color_bfs(g, Std.List.append(rest, Std.List.reverse(added)), colors)
+    [v | more] ->
+      pickup
+        Std.Map.has_key(colors, v) ->
+          color_nbrs(g, rest, more, next_c, colors, added)
+        else ->
+          color_nbrs(g, rest, more, next_c, Std.Map.put(colors, v, next_c), [v | added])
+
+  local fn run_bipartite_matching(g: Graph, colors: Map(Int, Int)) -> Map(Int, Int) =
+    let left_nodes: List(Int) = filter_color(node_ids(g), colors, 0)
+    let right_to_left: Map(Int, Int) = kuhn_all(left_nodes, g, no_int_map())
+    invert_map(Std.Map.entries(right_to_left), no_int_map())
+
+  @total true
+  local fn filter_color(ids: List(Int), colors: Map(Int, Int), target: Int) -> List(Int) = match ids
+    [] ->
+      []
+    [v | rest] ->
+      pickup
+        Std.Map.get_or(colors, v, 0) == target -> [v | filter_color(rest, colors, target)]
+        else                                   -> filter_color(rest, colors, target)
+
+  @total true
+  local fn invert_map(es: List(Tuple(Int, Int)), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    []         -> acc
+    [e | rest] -> invert_map(rest, invert_one(e, acc))
+
+  @total true
+  local fn invert_one(e: Tuple(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[k, v] -> Std.Map.put(acc, v, k)
+
+  local fn kuhn_all(left: List(Int), g: Graph, matched_r: Map(Int, Int)) -> Map(Int, Int) = match left
+    []         -> matched_r
+    [u | rest] -> kuhn_after(kuhn_dfs(u, g, no_int_map(), matched_r), rest, g)
+
+  local fn kuhn_after(res: Tuple(Bool, Map(Int, Int), Map(Int, Int)), rest: List(Int), g: Graph) -> Map(Int, Int) = match res
+    %[_ok, _vis, matched_r2] -> kuhn_all(rest, g, matched_r2)
+
+  local fn kuhn_dfs(u: Int, g: Graph, visited_r: Map(Int, Int), matched_r: Map(Int, Int)) -> Tuple(Bool, Map(Int, Int), Map(Int, Int)) = kuhn_try_nbrs(u, Std.Map.keys(neighbors(g, u)), g, visited_r, matched_r)
+
+  local fn kuhn_try_nbrs(u: Int, nbrs: List(Int), g: Graph, visited_r: Map(Int, Int), matched_r: Map(Int, Int)) -> Tuple(Bool, Map(Int, Int), Map(Int, Int)) = match nbrs
+    [] ->
+      %[false, visited_r, matched_r]
+    [v | more] ->
+      pickup
+        Std.Map.has_key(visited_r, v) ->
+          kuhn_try_nbrs(u, more, g, visited_r, matched_r)
+        else ->
+          kuhn_visit_r(u, v, more, g, Std.Map.put(visited_r, v, 1), matched_r)
+
+  local fn kuhn_visit_r(u: Int, v: Int, more: List(Int), g: Graph, visited_r: Map(Int, Int), matched_r: Map(Int, Int)) -> Tuple(Bool, Map(Int, Int), Map(Int, Int)) = match Std.Map.fetch(matched_r, v)
+    None()     -> %[true, visited_r, Std.Map.put(matched_r, v, u)]
+    Some(prev) -> kuhn_recurse_prev(kuhn_dfs(prev, g, visited_r, matched_r), u, v, more, g)
+
+  local fn kuhn_recurse_prev(sub: Tuple(Bool, Map(Int, Int), Map(Int, Int)), u: Int, v: Int, more: List(Int), g: Graph) -> Tuple(Bool, Map(Int, Int), Map(Int, Int)) = match sub
+    %[ok, vis2, mr2] ->
+      pickup
+        ok   -> %[true, vis2, Std.Map.put(mr2, v, u)]
+        else -> kuhn_try_nbrs(u, more, g, vis2, mr2)
+
+  # -- Greedy maximal matching ------------------------------------------------
+  ## A maximal matching on any graph, returned as matched `%[u, v]` pairs.
+  @total true
+  fn greedy_matching(g: Graph) -> List(Tuple(Int, Int)) = greedy_walk(edges(g), no_int_map(), [])
+
+  @total true
+  local fn greedy_walk(es: List(Tuple(Int, Int, Int)), used: Map(Int, Int), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match es
+    []         -> Std.List.reverse(acc)
+    [e | rest] -> greedy_step(e, rest, used, acc)
+
+  @total true
+  local fn greedy_step(e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int)), used: Map(Int, Int), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match e
+    %[u, v, _w] ->
+      pickup
+        u == v or Std.Map.has_key(used, u) or Std.Map.has_key(used, v) -> greedy_walk(rest, used, acc)
+        else -> greedy_walk(rest, Std.Map.put(Std.Map.put(used, u, 1), v, 1), [%[u, v] | acc])

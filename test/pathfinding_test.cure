@@ -186,3 +186,26 @@ mod Yog.PathfindingTest
   fn test_yen_unreachable() -> Unit =
     let g = directed() |> add_node(0, 0) |> add_node(1, 1)
     Std.Test.assert_eq(yen_k_shortest(g, 0, 1, 2), [])
+
+  # -- Johnson's algorithm ----------------------------------------------------
+  fn test_johnson_matches_dijkstra_on_diamond() -> Unit = match johnson(diamond())
+    None() ->
+      Std.Test.assert(false)
+    Some(mat) ->
+      let row0: Map(Int, Int) = Std.Map.get_or(mat, 0, Std.Map.new())
+      Std.Test.assert_eq(Std.Map.get_or(row0, 3, -1), 6)
+
+  fn test_johnson_handles_negative_weights() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 5) |> add_edge(1, 2, -2) |> add_edge(0, 2, 4)
+    match johnson(g)
+      None() ->
+        Std.Test.assert(false)
+      Some(mat) ->
+        let row0: Map(Int, Int) = Std.Map.get_or(mat, 0, Std.Map.new())
+        Std.Test.assert_eq(Std.Map.get_or(row0, 2, -1), 3)
+
+  fn test_johnson_detects_negative_cycle() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1) |> add_edge(1, 0, -2)
+    match johnson(g)
+      None()  -> Std.Test.assert(true)
+      Some(_) -> Std.Test.assert(false)

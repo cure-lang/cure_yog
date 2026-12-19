@@ -710,3 +710,77 @@ mod Yog.Pathfinding
   ## An empty `Map(Int, Bool)`.
   @total true
   local fn no_bool_map() -> Map(Int, Bool) = Std.Map.new()
+
+  ## An empty distance matrix `Map(Int, Map(Int, Int))`.
+  @total true
+  local fn no_matrix() -> Map(Int, Map(Int, Int)) = Std.Map.new()
+
+  # -- Johnson's all-pairs shortest paths -------------------------------------
+  ## All-pairs shortest paths using Johnson's algorithm.
+  ##
+  ## Handles negative edge weights by reweighting via Bellman-Ford potentials,
+  ## then runs Dijkstra from every node. Returns `None()` on a negative cycle.
+  fn johnson(g: Graph) -> Option(Map(Int, Map(Int, Int))) =
+    let ids: List(Int) = node_ids(g)
+    let q: Int = johnson_max_id(ids, 0) + 1
+    let g_ext: Graph = johnson_add_source(ids, q, add_node(g, q, q))
+    match bellman_ford(g_ext, q)
+      None()  -> None()
+      Some(h) -> Some(johnson_run_all(ids, johnson_reweight(g, h), h, no_matrix()))
+
+  @total true
+  local fn johnson_max_id(ids: List(Int), cur: Int) -> Int = match ids
+    [] ->
+      cur
+    [x | rest] ->
+      pickup
+        x > cur -> johnson_max_id(rest, x)
+        else    -> johnson_max_id(rest, cur)
+
+  @total true
+  local fn johnson_add_source(ids: List(Int), q: Int, g: Graph) -> Graph = match ids
+    []         -> g
+    [v | rest] -> johnson_add_source(rest, q, add_edge(g, q, v, 0))
+
+  @total true
+  local fn johnson_reweight(g: Graph, h: Map(Int, Int)) -> Graph =
+    let base: Graph = johnson_copy_nodes(node_ids(g), blank_same_kind(g))
+    johnson_reweight_edges(edges(g), h, base)
+
+  @total true
+  local fn blank_same_kind(g: Graph) -> Graph = match g.kind
+    Directed()   -> directed()
+    Undirected() -> undirected()
+
+  @total true
+  local fn johnson_copy_nodes(ids: List(Int), g: Graph) -> Graph = match ids
+    []         -> g
+    [v | rest] -> johnson_copy_nodes(rest, add_node(g, v, v))
+
+  @total true
+  local fn johnson_reweight_edges(es: List(Tuple(Int, Int, Int)), h: Map(Int, Int), g: Graph) -> Graph = match es
+    []         -> g
+    [e | rest] -> johnson_reweight_edges(rest, h, johnson_reweight_one(e, h, g))
+
+  @total true
+  local fn johnson_reweight_one(e: Tuple(Int, Int, Int), h: Map(Int, Int), g: Graph) -> Graph = match e
+    %[u, v, w] ->
+      let w2: Int = w + Std.Map.get_or(h, u, 0) - Std.Map.get_or(h, v, 0)
+      add_edge(g, u, v, w2)
+
+  local fn johnson_run_all(ids: List(Int), g_rw: Graph, h: Map(Int, Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+    [] ->
+      acc
+    [u | rest] ->
+      let hu: Int = Std.Map.get_or(h, u, 0)
+      let row: Map(Int, Int) = johnson_unreweight(Std.Map.entries(shortest_paths(g_rw, u)), hu, h, no_int_map())
+      johnson_run_all(rest, g_rw, h, Std.Map.put(acc, u, row))
+
+  @total true
+  local fn johnson_unreweight(es: List(Tuple(Int, Int)), hu: Int, h: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    []         -> acc
+    [e | rest] -> johnson_unreweight(rest, hu, h, johnson_unreweight_one(e, hu, h, acc))
+
+  @total true
+  local fn johnson_unreweight_one(e: Tuple(Int, Int), hu: Int, h: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[v, d] -> Std.Map.put(acc, v, d - hu + Std.Map.get_or(h, v, 0))

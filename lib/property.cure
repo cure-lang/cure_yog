@@ -427,3 +427,123 @@ mod Yog.Property
           match a < b
             true  -> count_ordered(rest, acc + 1)
             false -> count_ordered(rest, acc)
+
+  # -- Greedy graph coloring --------------------------------------------------
+  ## Greedy proper vertex coloring, assigning integer colors starting at `0`.
+  fn greedy_coloring(g: Graph) -> Map(Int, Int) = greedy_color_walk(node_ids(g), g, no_int_map())
+
+  local fn greedy_color_walk(ids: List(Int), g: Graph, colors: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      colors
+    [v | rest] ->
+      let used: List(Int) = neighbor_colors(Std.Map.keys(neighbors(g, v)), colors)
+      let c: Int = smallest_missing(0, used)
+      greedy_color_walk(rest, g, Std.Map.put(colors, v, c))
+
+  @total true
+  local fn neighbor_colors(nbrs: List(Int), colors: Map(Int, Int)) -> List(Int) = match nbrs
+    [] ->
+      []
+    [u | rest] ->
+      match Std.Map.fetch(colors, u)
+        None()  -> neighbor_colors(rest, colors)
+        Some(c) -> [c | neighbor_colors(rest, colors)]
+
+  local fn smallest_missing(candidate: Int, used: List(Int)) -> Int = pickup
+    in_int_list(used, candidate) -> smallest_missing(candidate + 1, used)
+    else                         -> candidate
+
+  @total true
+  local fn in_int_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_int_list(t, x)
+
+  ## Number of colors used by `greedy_coloring/1` (an upper bound on the
+  ## chromatic number).
+  fn chromatic_number_upper(g: Graph) -> Int =
+    let colors: Map(Int, Int) = greedy_coloring(g)
+    pickup
+      Std.Map.size(colors) == 0 -> 0
+      else                      -> max_int_list(Std.Map.values(colors), 0) + 1
+
+  @total true
+  local fn max_int_list(xs: List(Int), cur: Int) -> Int = match xs
+    [] ->
+      cur
+    [x | rest] ->
+      pickup
+        x > cur -> max_int_list(rest, x)
+        else    -> max_int_list(rest, cur)
+
+  # -- Weisfeiler-Lehman 1-WL color refinement --------------------------------
+  ## Compute 1-WL node hashes after `rounds` refinement iterations.
+  fn wl_hash(g: Graph, rounds: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    wl_iter(g, ids, wl_init(ids, g, no_int_map()), rounds)
+
+  @total true
+  local fn wl_init(ids: List(Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [v | rest] -> wl_init(rest, g, Std.Map.put(acc, v, Std.Map.size(neighbors(g, v))))
+
+  local fn wl_iter(g: Graph, ids: List(Int), labels: Map(Int, Int), rounds: Int) -> Map(Int, Int) = pickup
+    rounds <= 0 -> labels
+    else        -> wl_iter(g, ids, wl_step(ids, g, labels, no_int_map()), rounds - 1)
+
+  local fn wl_step(ids: List(Int), g: Graph, labels: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      let self_l: Int = Std.Map.get_or(labels, v, 0)
+      let nbr_ls: List(Int) = sort_ints(collect_labels(Std.Map.keys(neighbors(g, v)), labels))
+      let h: Int = hash_list(nbr_ls, self_l * 31 + 17)
+      wl_step(rest, g, labels, Std.Map.put(acc, v, h))
+
+  @total true
+  local fn collect_labels(nbrs: List(Int), labels: Map(Int, Int)) -> List(Int) = match nbrs
+    []         -> []
+    [u | rest] -> [Std.Map.get_or(labels, u, 0) | collect_labels(rest, labels)]
+
+  @total true
+  local fn hash_list(xs: List(Int), acc: Int) -> Int = match xs
+    []         -> acc
+    [x | rest] -> hash_list(rest, (acc * 131 + x + 7) % 1000000007)
+
+  local fn sort_ints(xs: List(Int)) -> List(Int) = match xs
+    []  -> []
+    [x] -> [x]
+    _   -> merge_sorted_ints(split_ints(xs, [], []))
+
+  local fn merge_sorted_ints(pair: Tuple(List(Int), List(Int))) -> List(Int) = match pair
+    %[a, b] -> merge_int_lists(sort_ints(a), sort_ints(b))
+
+  @total true
+  local fn split_ints(xs: List(Int), a: List(Int), b: List(Int)) -> Tuple(List(Int), List(Int)) = match xs
+    []            -> %[a, b]
+    [x]           -> %[[x | a], b]
+    [x, y | rest] -> split_ints(rest, [x | a], [y | b])
+
+  @total true
+  local fn merge_int_lists(a: List(Int), b: List(Int)) -> List(Int) = match a
+    [] ->
+      b
+    [x | ra] ->
+      match b
+        [] ->
+          a
+        [y | rb] ->
+          pickup
+            x <= y -> [x | merge_int_lists(ra, b)]
+            else   -> [y | merge_int_lists(a, rb)]
+
+  ## `true` when `g1` and `g2` have identical sorted 1-WL hash multisets after
+  ## `rounds` iterations. Necessary (and much stronger than degree sequence) for
+  ## graph isomorphism.
+  fn wl_equivalent(g1: Graph, g2: Graph, rounds: Int) -> Bool =
+    let h1: List(Int) = sort_ints(Std.Map.values(wl_hash(g1, rounds)))
+    let h2: List(Int) = sort_ints(Std.Map.values(wl_hash(g2, rounds)))
+    h1 == h2

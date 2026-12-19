@@ -129,3 +129,19 @@ mod Yog.CentralityTest
   ## The authority map from a `%[hubs, auths]` pair.
   local fn auths_of(p: Tuple(Map(Int, Int), Map(Int, Int))) -> Map(Int, Int) = match p
     %[_h, a] -> a
+
+  # -- Eigenvector & Katz centrality ------------------------------------------
+  fn test_eigenvector_star_center_highest() -> Unit =
+    let scores: Map(Int, Int) = eigenvector_centrality(star4(), 20)
+    Std.Test.assert(Std.Map.get_or(scores, 0, 0) > Std.Map.get_or(scores, 1, 0))
+
+  fn test_eigenvector_empty() -> Unit = Std.Test.assert_eq(Std.Map.size(eigenvector_centrality(undirected(), 10)), 0)
+
+  fn test_katz_star_center_highest() -> Unit =
+    let scores: Map(Int, Int) = katz_centrality(star4(), 100, 10)
+    Std.Test.assert(Std.Map.get_or(scores, 0, 0) > Std.Map.get_or(scores, 1, 0))
+
+  fn test_katz_isolated_base_score() -> Unit =
+    let g = undirected() |> add_node(0, 0)
+    let scores: Map(Int, Int) = katz_centrality(g, 100, 5)
+    Std.Test.assert_eq(Std.Map.get_or(scores, 0, 0), 1000)

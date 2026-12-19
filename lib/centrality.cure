@@ -331,3 +331,62 @@ mod Yog.Centrality
   local fn sum_nbr_ids(ids: List(Int), auths: Map(Int, Int), acc: Int) -> Int = match ids
     []         -> acc
     [n | rest] -> sum_nbr_ids(rest, auths, acc + Std.Map.get_or(auths, n, 0))
+
+  # -- Eigenvector centrality -------------------------------------------------
+  ## Eigenvector centrality via power iteration, L1-normalized to 1_000_000.
+  fn eigenvector_centrality(g: Graph, iterations: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    let n: Int = Std.List.length(ids)
+    pickup
+      n == 0 -> no_int_map()
+      else   -> eigen_iter(g, ids, eigen_seed(ids, 1000000 / n, no_int_map()), iterations)
+
+  @total true
+  local fn eigen_seed(ids: List(Int), val: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [v | rest] -> eigen_seed(rest, val, Std.Map.put(acc, v, val))
+
+  local fn eigen_iter(g: Graph, ids: List(Int), scores: Map(Int, Int), iters: Int) -> Map(Int, Int) = pickup
+    iters <= 0 ->
+      scores
+    else ->
+      let raw: Map(Int, Int) = eigen_step(ids, g, scores, no_int_map())
+      let total: Int = sum_values(Std.Map.entries(raw))
+      pickup
+        total == 0 -> raw
+        else       -> eigen_iter(g, ids, normalize_scores(ids, raw, total, no_int_map()), iters - 1)
+
+  @total true
+  local fn eigen_step(ids: List(Int), g: Graph, scores: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      eigen_step(rest, g, scores, Std.Map.put(acc, v, sum_preds(g, v, scores) + Std.Map.get_or(scores, v, 0)))
+
+  @total true
+  local fn normalize_scores(ids: List(Int), raw: Map(Int, Int), total: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      normalize_scores(rest, raw, total, Std.Map.put(acc, v, Std.Map.get_or(raw, v, 0) * 1000000 / total))
+
+  # -- Katz centrality --------------------------------------------------------
+  ## Katz centrality via power iteration: `x(t+1) = alpha * A^T x(t) + beta`.
+  ## `alpha_milli` is the attenuation factor scaled by 1000 (e.g. `100` for 0.1).
+  ## Base `beta` is `1000`.
+  fn katz_centrality(g: Graph, alpha_milli: Int, iterations: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    katz_iter(g, ids, eigen_seed(ids, 1000, no_int_map()), alpha_milli, iterations)
+
+  local fn katz_iter(g: Graph, ids: List(Int), scores: Map(Int, Int), alpha_milli: Int, iters: Int) -> Map(Int, Int) = pickup
+    iters <= 0 ->
+      scores
+    else ->
+      katz_iter(g, ids, katz_step(ids, g, scores, alpha_milli, no_int_map()), alpha_milli, iters - 1)
+
+  @total true
+  local fn katz_step(ids: List(Int), g: Graph, scores: Map(Int, Int), alpha_milli: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      katz_step(rest, g, scores, alpha_milli, Std.Map.put(acc, v, sum_preds(g, v, scores) * alpha_milli / 1000 + 1000))
