@@ -8,8 +8,7 @@ mod Yog.RenderTest
   ###
 
   use Std.{Test, Map, List, String, Result}
-  use Yog.Graph
-  use Yog.Render
+  use Yog.{Graph, Layout, Render}
 
   ## A directed path 0 -> 1 -> 2.
   fn path3() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1)
@@ -72,3 +71,16 @@ mod Yog.RenderTest
   fn test_ascii_isolated() -> Unit =
     let g = directed() |> add_node(0, 0)
     Std.Test.assert(Std.String.contains(to_ascii(g), '\n'))
+
+  # -- SVG --------------------------------------------------------------------
+  fn test_svg_header() -> Unit =
+    let g = path3()
+    let pos = grid_layout(g, 3, 40)
+    Std.Test.assert(Std.String.has_prefix(to_svg(g, pos, 200, 100), "<svg "))
+
+  fn test_svg_contains_elements() -> Unit =
+    let g = path3()
+    let pos = grid_layout(g, 3, 40)
+    let out = to_svg(g, pos, 200, 100)
+    Std.Test.assert(Std.String.contains(out, '<'))
+    Std.Test.assert(Std.String.has_suffix(out, "</svg>\n"))

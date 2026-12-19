@@ -1,0 +1,328 @@
+mod Yog.IO.Formats
+  ###
+  Extended graph serialization and parsing formats, complementing `Yog.IO`:
+
+  - **Pajek (`.net`)** — read + write (`to_pajek`, `from_pajek`)
+  - **GDF (GUESS)** — read + write (`to_gdf`, `from_gdf`)
+  - **Matrix Market (`.mtx`)** — read + write (`to_matrix_market`, `from_matrix_market`)
+  - **JSON** — write (`to_json`)
+  - **GraphML** — write (`to_graphml`)
+  - **GEXF** — write (`to_gexf`)
+  - **LEDA** — write (`to_leda`)
+  ###
+
+  use Std.{Map, List, String, Result}
+  use Yog.Graph
+
+  @total true
+  local fn s2(a: String, b: String) -> String = Std.String.concat(a, b)
+
+  @total true
+  local fn s3(a: String, b: String, c: String) -> String = s2(a, s2(b, c))
+
+  @total true
+  local fn s4(a: String, b: String, c: String, d: String) -> String = s2(a, s3(b, c, d))
+
+  @total true
+  local fn s5(a: String, b: String, c: String, d: String, e: String) -> String = s2(a, s4(b, c, d, e))
+
+  @total true
+  local fn i2s(x: Int) -> String = Std.String.from_int(x)
+
+  @total true
+  local fn non_empty_tokens(tokens: List(String)) -> List(String) = match tokens
+    [] ->
+      []
+    [t | rest] ->
+      match Std.String.trim(t)
+        "" -> non_empty_tokens(rest)
+        s  -> [s | non_empty_tokens(rest)]
+
+  # -- Pajek (.net) -----------------------------------------------------------
+  ## Serialize `g` to Pajek `.net` format.
+  @total true
+  fn to_pajek(g: Graph) -> String =
+    let ids: List(Int) = node_ids(g)
+    let hdr: String = s3("*Vertices ", i2s(Std.List.length(ids)), "\n")
+    let edge_hdr: String = pajek_edge_header(g.kind)
+    s4(hdr, pajek_nodes(ids), edge_hdr, pajek_edges(edges(g)))
+
+  @total true
+  local fn pajek_edge_header(kind: Kind) -> String = match kind
+    Directed()   -> "*Arcs\n"
+    Undirected() -> "*Edges\n"
+
+  @total true
+  local fn pajek_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s2(s5(i2s(v), " \"", i2s(v), "\"\n", ""), pajek_nodes(rest))
+
+  @total true
+  local fn pajek_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(pajek_edge(e), pajek_edges(rest))
+
+  @total true
+  local fn pajek_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] -> s5(i2s(u), " ", i2s(v), " ", s2(i2s(w), "\n"))
+
+  ## Parse a Pajek `.net` string into a graph.
+  ## Mode: `0` = header, `1` = vertices, `2` = arcs/edges.
+  fn from_pajek(text: String) -> Result(Graph, String) = pajek_walk(Std.String.lines(text), 0, directed())
+
+  local fn pajek_walk(lines: List(String), mode: Int, g: Graph) -> Result(Graph, String) = match lines
+    [] ->
+      Ok(g)
+    [line | rest] ->
+      let trimmed: String = Std.String.trim(line)
+      pickup
+        trimmed == "" -> pajek_walk(rest, mode, g)
+        Std.String.has_prefix(trimmed, "*Vertices") -> pajek_walk(rest, 1, g)
+        Std.String.has_prefix(trimmed, "*Arcs") -> pajek_walk(rest, 2, g)
+        Std.String.has_prefix(trimmed, "*Edges") -> pajek_walk(rest, 2, g)
+        mode == 1 -> pajek_parse_vertex(trimmed, rest, g)
+        mode == 2 -> pajek_parse_edge(trimmed, rest, g)
+        else -> Error(s2("unexpected pajek line: ", trimmed))
+
+  local fn pajek_parse_vertex(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match non_empty_tokens(Std.String.split_on(line, ' '))
+    [] ->
+      pajek_walk(rest, 1, g)
+    [id | _] ->
+      let n: Int = Std.String.to_int(id)
+      pajek_walk(rest, 1, add_node(g, n, n))
+
+  local fn pajek_parse_edge(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match non_empty_tokens(Std.String.split_on(line, ' '))
+    [u_s, v_s] ->
+      let u: Int = Std.String.to_int(u_s)
+      let v: Int = Std.String.to_int(v_s)
+      pajek_walk(rest, 2, add_edge(add_node(add_node(g, u, u), v, v), u, v, 1))
+    [u_s, v_s, w_s | _] ->
+      let u: Int = Std.String.to_int(u_s)
+      let v: Int = Std.String.to_int(v_s)
+      let w: Int = Std.String.to_int(w_s)
+      pajek_walk(rest, 2, add_edge(add_node(add_node(g, u, u), v, v), u, v, w))
+    _ ->
+      Error(s2("malformed pajek edge: ", line))
+
+  # -- GDF (GUESS) ------------------------------------------------------------
+  ## Serialize `g` to GDF format.
+  @total true
+  fn to_gdf(g: Graph) -> String = s4("nodedef>name VARCHAR\n", gdf_nodes(node_ids(g)), "edgedef>node1 VARCHAR,node2 VARCHAR,weight DOUBLE\n", gdf_edges(edges(g)))
+
+  @total true
+  local fn gdf_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s3(i2s(v), "\n", gdf_nodes(rest))
+
+  @total true
+  local fn gdf_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(gdf_edge(e), gdf_edges(rest))
+
+  @total true
+  local fn gdf_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] -> s5(i2s(u), ",", i2s(v), ",", s2(i2s(w), "\n"))
+
+  ## Parse a GDF string into a directed graph.
+  fn from_gdf(text: String) -> Result(Graph, String) = gdf_walk(Std.String.lines(text), 0, directed())
+
+  local fn gdf_walk(lines: List(String), mode: Int, g: Graph) -> Result(Graph, String) = match lines
+    [] ->
+      Ok(g)
+    [line | rest] ->
+      let trimmed: String = Std.String.trim(line)
+      pickup
+        trimmed == "" -> gdf_walk(rest, mode, g)
+        Std.String.has_prefix(trimmed, "nodedef>") -> gdf_walk(rest, 1, g)
+        Std.String.has_prefix(trimmed, "edgedef>") -> gdf_walk(rest, 2, g)
+        mode == 1 -> gdf_parse_node(trimmed, rest, g)
+        mode == 2 -> gdf_parse_edge(trimmed, rest, g)
+        else -> Error(s2("unexpected gdf line: ", trimmed))
+
+  local fn gdf_parse_node(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_on(line, ',')
+    [] ->
+      gdf_walk(rest, 1, g)
+    [id | _] ->
+      let n: Int = Std.String.to_int(Std.String.trim(id))
+      gdf_walk(rest, 1, add_node(g, n, n))
+
+  local fn gdf_parse_edge(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match Std.String.split_on(line, ',')
+    [u_s, v_s] ->
+      let u: Int = Std.String.to_int(Std.String.trim(u_s))
+      let v: Int = Std.String.to_int(Std.String.trim(v_s))
+      gdf_walk(rest, 2, add_edge(add_node(add_node(g, u, u), v, v), u, v, 1))
+    [u_s, v_s, w_s | _] ->
+      let u: Int = Std.String.to_int(Std.String.trim(u_s))
+      let v: Int = Std.String.to_int(Std.String.trim(v_s))
+      let w: Int = Std.String.to_int(Std.String.trim(w_s))
+      gdf_walk(rest, 2, add_edge(add_node(add_node(g, u, u), v, v), u, v, w))
+    _ ->
+      Error(s2("malformed gdf edge: ", line))
+
+  # -- Matrix Market (.mtx) ---------------------------------------------------
+  ## Serialize `g` to Matrix Market coordinate format (1-indexed entries).
+  @total true
+  fn to_matrix_market(g: Graph) -> String =
+    let n: Int = node_count(g)
+    let es: List(Tuple(Int, Int, Int)) = edges(g)
+    let hdr: String = "%%MatrixMarket matrix coordinate integer general\n"
+    let dims: String = s5(i2s(n), " ", i2s(n), " ", s2(i2s(Std.List.length(es)), "\n"))
+    s3(hdr, dims, mtx_edges(es))
+
+  @total true
+  local fn mtx_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(mtx_edge(e), mtx_edges(rest))
+
+  @total true
+  local fn mtx_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] -> s5(i2s(u + 1), " ", i2s(v + 1), " ", s2(i2s(w), "\n"))
+
+  ## Parse a Matrix Market coordinate string into a 0-indexed directed graph.
+  fn from_matrix_market(text: String) -> Result(Graph, String) = mtx_walk(Std.String.lines(text), false, directed())
+
+  local fn mtx_walk(lines: List(String), seen_dims: Bool, g: Graph) -> Result(Graph, String) = match lines
+    [] ->
+      Ok(g)
+    [line | rest] ->
+      let trimmed: String = Std.String.trim(line)
+      pickup
+        trimmed == "" or Std.String.has_prefix(trimmed, "%") -> mtx_walk(rest, seen_dims, g)
+        not seen_dims -> mtx_parse_dims(trimmed, rest)
+        else -> mtx_parse_entry(trimmed, rest, g)
+
+  local fn mtx_parse_dims(line: String, rest: List(String)) -> Result(Graph, String) = match non_empty_tokens(Std.String.split_on(line, ' '))
+    [r_s, _c_s, _nnz_s | _] ->
+      let n: Int = Std.String.to_int(r_s)
+      mtx_walk(rest, true, add_0_to_n(0, n, directed()))
+    _ ->
+      Error(s2("malformed matrix market header: ", line))
+
+  local fn add_0_to_n(i: Int, n: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> add_0_to_n(i + 1, n, add_node(g, i, i))
+
+  local fn mtx_parse_entry(line: String, rest: List(String), g: Graph) -> Result(Graph, String) = match non_empty_tokens(Std.String.split_on(line, ' '))
+    [u_s, v_s] ->
+      let u: Int = Std.String.to_int(u_s) - 1
+      let v: Int = Std.String.to_int(v_s) - 1
+      mtx_walk(rest, true, add_edge(add_node(add_node(g, u, u), v, v), u, v, 1))
+    [u_s, v_s, w_s | _] ->
+      let u: Int = Std.String.to_int(u_s) - 1
+      let v: Int = Std.String.to_int(v_s) - 1
+      let w: Int = Std.String.to_int(w_s)
+      mtx_walk(rest, true, add_edge(add_node(add_node(g, u, u), v, v), u, v, w))
+    _ ->
+      Error(s2("malformed matrix market entry: ", line))
+
+  # -- JSON -------------------------------------------------------------------
+  ## Serialize `g` to a JSON object string.
+  @total true
+  fn to_json(g: Graph) -> String =
+    let k: String = kind_str(g.kind)
+    s5("{\"kind\":\"", k, "\",\"nodes\":[", json_nodes(node_ids(g)), s3("],\"edges\":[", json_edges(edges(g)), "]}"))
+
+  @total true
+  local fn kind_str(kind: Kind) -> String = match kind
+    Directed()   -> "directed"
+    Undirected() -> "undirected"
+
+  @total true
+  local fn json_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s2(i2s(v), json_nodes_tail(rest))
+
+  @total true
+  local fn json_nodes_tail(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s3(",", i2s(v), json_nodes_tail(rest))
+
+  @total true
+  local fn json_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(json_edge(e), json_edges_tail(rest))
+
+  @total true
+  local fn json_edges_tail(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s3(",", json_edge(e), json_edges_tail(rest))
+
+  @total true
+  local fn json_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] -> s5("{\"from\":", i2s(u), ",\"to\":", i2s(v), s3(",\"weight\":", i2s(w), "}"))
+
+  # -- GraphML ----------------------------------------------------------------
+  ## Serialize `g` to GraphML XML format.
+  @total true
+  fn to_graphml(g: Graph) -> String =
+    let hdr: String = s3("<graphml><graph edgedefault=\"", kind_str(g.kind), "\">\n")
+    s4(hdr, graphml_nodes(node_ids(g)), graphml_edges(edges(g)), "</graph></graphml>\n")
+
+  @total true
+  local fn graphml_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s4("  <node id=\"", i2s(v), "\"/>\n", graphml_nodes(rest))
+
+  @total true
+  local fn graphml_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(graphml_edge(e), graphml_edges(rest))
+
+  @total true
+  local fn graphml_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] ->
+      s5("  <edge source=\"", i2s(u), "\" target=\"", i2s(v), s3("\"><data key=\"weight\">", i2s(w), "</data></edge>\n"))
+
+  # -- GEXF -------------------------------------------------------------------
+  ## Serialize `g` to Gephi GEXF XML format.
+  @total true
+  fn to_gexf(g: Graph) -> String =
+    let hdr: String = s3("<gexf><graph mode=\"static\" defaultedgetype=\"", kind_str(g.kind), "\">\n<nodes>\n")
+    let mid: String = "</nodes>\n<edges>\n"
+    let tail: String = "</edges>\n</graph></gexf>\n"
+    s5(hdr, gexf_nodes(node_ids(g)), mid, gexf_edges(edges(g), 0), tail)
+
+  @total true
+  local fn gexf_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s4("  <node id=\"", i2s(v), "\"/>\n", gexf_nodes(rest))
+
+  @total true
+  local fn gexf_edges(es: List(Tuple(Int, Int, Int)), idx: Int) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(gexf_edge(e, idx), gexf_edges(rest, idx + 1))
+
+  @total true
+  local fn gexf_edge(e: Tuple(Int, Int, Int), idx: Int) -> String = match e
+    %[u, v, w] ->
+      s5("  <edge id=\"", i2s(idx), "\" source=\"", i2s(u), s5("\" target=\"", i2s(v), "\" weight=\"", i2s(w), "\"/>\n"))
+
+  # -- LEDA -------------------------------------------------------------------
+  ## Serialize `g` to LEDA.GRAPH format.
+  @total true
+  fn to_leda(g: Graph) -> String =
+    let ids: List(Int) = node_ids(g)
+    let es: List(Tuple(Int, Int, Int)) = edges(g)
+    let hdr: String = s3("LEDA.GRAPH\nint\nint\n", leda_dir_code(g.kind), "\n")
+    let n_blk: String = s3(i2s(Std.List.length(ids)), "\n", leda_nodes(ids))
+    let e_blk: String = s3(i2s(Std.List.length(es)), "\n", leda_edges(es))
+    s3(hdr, n_blk, e_blk)
+
+  @total true
+  local fn leda_dir_code(kind: Kind) -> String = match kind
+    Directed()   -> "-1"
+    Undirected() -> "-2"
+
+  @total true
+  local fn leda_nodes(ids: List(Int)) -> String = match ids
+    []         -> ""
+    [v | rest] -> s4("|{", i2s(v), "}|\n", leda_nodes(rest))
+
+  @total true
+  local fn leda_edges(es: List(Tuple(Int, Int, Int))) -> String = match es
+    []         -> ""
+    [e | rest] -> s2(leda_edge(e), leda_edges(rest))
+
+  @total true
+  local fn leda_edge(e: Tuple(Int, Int, Int)) -> String = match e
+    %[u, v, w] -> s5(i2s(u + 1), " ", i2s(v + 1), " 0 |{", s2(i2s(w), "}|\n"))

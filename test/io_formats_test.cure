@@ -1,0 +1,66 @@
+mod Yog.IO.FormatsTest
+  ###
+  Tests for `Yog.IO.Formats` (Pajek, GDF, Matrix Market, JSON, GraphML, GEXF, LEDA).
+  ###
+
+  use Std.{Test, String, Result}
+  use Yog.Graph
+  use Yog.IO.Formats
+
+  fn sample_dag() -> Graph = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 3) |> add_edge(1, 2, 5)
+
+  # -- Pajek ------------------------------------------------------------------
+  fn test_pajek_roundtrip_nodes() -> Unit = match from_pajek(to_pajek(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_pajek_roundtrip_edges() -> Unit = match from_pajek(to_pajek(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_pajek_malformed() -> Unit = match from_pajek("garbage line\n")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)
+
+  # -- GDF --------------------------------------------------------------------
+  fn test_gdf_roundtrip_nodes() -> Unit = match from_gdf(to_gdf(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_gdf_roundtrip_edges() -> Unit = match from_gdf(to_gdf(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_gdf_malformed() -> Unit = match from_gdf("unexpected\n")
+    Ok(_)    -> Std.Test.assert(false)
+    Error(_) -> Std.Test.assert(true)
+
+  # -- Matrix Market ----------------------------------------------------------
+  fn test_mtx_roundtrip_nodes() -> Unit = match from_matrix_market(to_matrix_market(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(node_count(g), 3)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_mtx_roundtrip_edges() -> Unit = match from_matrix_market(to_matrix_market(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(edge_count(g), 2)
+    Error(_) -> Std.Test.assert(false)
+
+  fn test_mtx_preserves_weight() -> Unit = match from_matrix_market(to_matrix_market(sample_dag()))
+    Ok(g)    -> Std.Test.assert_eq(edge_weight(g, 0, 1), Some(3))
+    Error(_) -> Std.Test.assert(false)
+
+  # -- JSON, GraphML, GEXF, LEDA ----------------------------------------------
+  fn test_json_format() -> Unit =
+    let s = to_json(sample_dag())
+    Std.Test.assert(Std.String.has_prefix(s, "{\"kind\":\"directed\""))
+
+  fn test_graphml_format() -> Unit =
+    let s = to_graphml(sample_dag())
+    Std.Test.assert(Std.String.has_prefix(s, "<graphml><graph edgedefault=\"directed\">"))
+
+  fn test_gexf_format() -> Unit =
+    let s = to_gexf(sample_dag())
+    Std.Test.assert(Std.String.has_prefix(s, "<gexf><graph mode=\"static\" defaultedgetype=\"directed\">"))
+
+  fn test_leda_format() -> Unit =
+    let s = to_leda(sample_dag())
+    Std.Test.assert(Std.String.has_prefix(s, "LEDA.GRAPH\n"))

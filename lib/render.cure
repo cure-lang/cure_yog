@@ -23,7 +23,7 @@ mod Yog.Render
   ###
 
   use Std.{Map, List, String, Result}
-  use Yog.Graph
+  use Yog.{Graph, Layout}
 
   # -- Graphviz DOT -----------------------------------------------------------
   ## The graph in Graphviz DOT format.
@@ -130,3 +130,49 @@ mod Yog.Render
   local fn ascii_nbr(e: Tuple(Int, Int)) -> String = match e
     %[v, w] ->
       Std.String.concat(Std.String.from_int(v), Std.String.concat("(", Std.String.concat(Std.String.from_int(w), ") ")))
+
+  # -- SVG --------------------------------------------------------------------
+  ## Render `g` as an SVG document using 2D coordinates from `Yog.Layout`.
+  @total true
+  fn to_svg(g: Graph, positions: Map(Int, Point), width: Int, height: Int) -> String =
+    let hdr: String = svg_s5("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"", Std.String.from_int(width), "\" height=\"", Std.String.from_int(height), "\">\n")
+    svg_s4(hdr, svg_edges(edges(g), positions), svg_nodes(node_ids(g), positions), "</svg>\n")
+
+  @total true
+  local fn svg_s2(a: String, b: String) -> String = Std.String.concat(a, b)
+
+  @total true
+  local fn svg_s4(a: String, b: String, c: String, d: String) -> String = svg_s2(a, svg_s2(b, svg_s2(c, d)))
+
+  @total true
+  local fn svg_s5(a: String, b: String, c: String, d: String, e: String) -> String = svg_s2(a, svg_s4(b, c, d, e))
+
+  @total true
+  local fn svg_pt(positions: Map(Int, Point), id: Int) -> Point = match Std.Map.fetch(positions, id)
+    None()  -> Point{x: 0, y: 0}
+    Some(p) -> p
+
+  @total true
+  local fn svg_edges(es: List(Tuple(Int, Int, Int)), positions: Map(Int, Point)) -> String = match es
+    []         -> ""
+    [e | rest] -> svg_s2(svg_edge(e, positions), svg_edges(rest, positions))
+
+  @total true
+  local fn svg_edge(e: Tuple(Int, Int, Int), positions: Map(Int, Point)) -> String = match e
+    %[u, v, _w] ->
+      let pu: Point = svg_pt(positions, u)
+      let pv: Point = svg_pt(positions, v)
+      svg_s5("  <line x1=\"", Std.String.from_int(pu.x), "\" y1=\"", Std.String.from_int(pu.y), svg_s5("\" x2=\"", Std.String.from_int(pv.x), "\" y2=\"", Std.String.from_int(pv.y), "\" stroke=\"#333\"/>\n"))
+
+  @total true
+  local fn svg_nodes(ids: List(Int), positions: Map(Int, Point)) -> String = match ids
+    [] ->
+      ""
+    [v | rest] ->
+      let p: Point = svg_pt(positions, v)
+      let xs: String = Std.String.from_int(p.x)
+      let ys: String = Std.String.from_int(p.y)
+      let ls: String = Std.String.from_int(v)
+      let circle: String = svg_s5("  <circle cx=\"", xs, "\" cy=\"", ys, "\" r=\"12\" fill=\"#fff\" stroke=\"#333\"/>\n")
+      let label: String = svg_s5("  <text x=\"", xs, "\" y=\"", ys, svg_s4("\">", ls, "</text>\n", ""))
+      svg_s2(svg_s2(circle, label), svg_nodes(rest, positions))
