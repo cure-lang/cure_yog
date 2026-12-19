@@ -101,3 +101,12 @@ mod Yog.TraversalTest
   fn test_self_loop_is_a_cycle() -> Unit =
     let g = directed() |> add_node(0, 0) |> add_edge(0, 0, 1)
     Std.Test.assert_eq(acyclic(g), false)
+
+  # -- Implicit traversal -----------------------------------------------------
+  fn test_implicit_bfs_finds_shortest_path() -> Unit = match implicit_bfs(1, fn(x) -> [x + 1, x * 2], fn(x) -> x == 6)
+    None()  -> Std.Test.assert(false)
+    Some(p) -> Std.Test.assert_eq(Std.List.length(p), 4)
+
+  fn test_implicit_dfs_finds_goal() -> Unit = match implicit_dfs(0, fn(x) -> [x + 1], fn(x) -> x == 5)
+    None()  -> Std.Test.assert(false)
+    Some(g) -> Std.Test.assert_eq(g, 5)

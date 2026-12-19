@@ -60,3 +60,13 @@ mod Yog.FlowTest
   fn test_stoer_wagner_disconnected() -> Unit =
     let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_edge(0, 1, 5)
     Std.Test.assert_eq(stoer_wagner(g).cut_weight, 0)
+
+  # -- Min-Cost Max-Flow ------------------------------------------------------
+  ## Two parallel routes 0->1->3 (cap 2, cost 1+1=2) and 0->2->3 (cap 2, cost 5+5=10).
+  ## Max flow = 4, min cost = 2*2 + 2*10 = 24.
+  fn test_min_cost_max_flow() -> Unit =
+    let cap = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 2) |> add_edge(1, 3, 2) |> add_edge(0, 2, 2) |> add_edge(2, 3, 2)
+    let cost = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 1, 1) |> add_edge(1, 3, 1) |> add_edge(0, 2, 5) |> add_edge(2, 3, 5)
+    let res = min_cost_max_flow(cap, cost, 0, 3)
+    Std.Test.assert_eq(res.flow, 4)
+    Std.Test.assert_eq(res.cost, 24)

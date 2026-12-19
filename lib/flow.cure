@@ -352,3 +352,100 @@ mod Yog.Flow
           let w_tx: Int = get_cap(weights, t, x)
           let w_sx: Int = get_cap(weights, s, x) + w_tx
           sw_merge_nodes(rest, s, t, set_cap(set_cap(weights, s, x, w_sx), x, s, w_sx))
+
+  # -- Min-Cost Max-Flow (Successive Shortest Path) ---------------------------
+  ## Result of a minimum-cost maximum-flow computation.
+  rec MinCostFlowResult
+    flow: Int
+    cost: Int
+
+  ## Minimum-cost maximum flow from `source` to `sink` using Successive Shortest
+  ## Path (Bellman-Ford on residual costs). `cap_g` holds edge capacities and
+  ## `cost_g` holds per-unit costs for each edge.
+  fn min_cost_max_flow(cap_g: Graph, cost_g: Graph, source: Int, sink: Int) -> MinCostFlowResult = pickup
+    source == sink ->
+      MinCostFlowResult{flow: 0, cost: 0}
+    else ->
+      let res0: Map(Int, Map(Int, Int)) = build_residual(cap_g)
+      let costs0: Map(Int, Map(Int, Int)) = build_cost_map(edges(cost_g), no_adj_map())
+      let n: Int = node_count(cap_g)
+      ssp_loop(res0, costs0, source, sink, n, 0, 0)
+
+  @total true
+  local fn build_cost_map(es: List(Tuple(Int, Int, Int)), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match es
+    []         -> acc
+    [e | rest] -> build_cost_map(rest, build_cost_one(e, acc))
+
+  @total true
+  local fn build_cost_one(e: Tuple(Int, Int, Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match e
+    %[u, v, c] -> set_cap(set_cap(acc, u, v, c), v, u, -c)
+
+  local fn ssp_loop(res: Map(Int, Map(Int, Int)), costs: Map(Int, Map(Int, Int)), source: Int, sink: Int, n: Int, total_flow: Int, total_cost: Int) -> MinCostFlowResult = ssp_after_bf(ssp_bellman_ford(res, costs, source, n), res, costs, source, sink, n, total_flow, total_cost)
+
+  local fn ssp_after_bf(bf: Tuple(Map(Int, Int), Map(Int, Int)), res: Map(Int, Map(Int, Int)), costs: Map(Int, Map(Int, Int)), source: Int, sink: Int, n: Int, total_flow: Int, total_cost: Int) -> MinCostFlowResult = match bf
+    %[dists, parent] ->
+      pickup
+        not Std.Map.has_key(dists, sink) ->
+          MinCostFlowResult{flow: total_flow, cost: total_cost}
+        else ->
+          let bottle: Int = path_bottleneck(res, parent, source, sink, 1000000000)
+          let unit_cost: Int = Std.Map.get_or(dists, sink, 0)
+          let res2: Map(Int, Map(Int, Int)) = apply_augment(res, parent, source, sink, bottle)
+          ssp_loop(res2, costs, source, sink, n, total_flow + bottle, total_cost + bottle * unit_cost)
+
+  local fn ssp_bellman_ford(res: Map(Int, Map(Int, Int)), costs: Map(Int, Map(Int, Int)), source: Int, n: Int) -> Tuple(Map(Int, Int), Map(Int, Int)) =
+    let res_es: List(Tuple(Int, Int)) = positive_res_edges(Std.Map.entries(res), [])
+    ssp_bf_rounds(n - 1, res_es, costs, Std.Map.put(no_int_map(), source, 0), no_int_map())
+
+  @total true
+  local fn positive_res_edges(entries: List(Tuple(Int, Map(Int, Int))), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match entries
+    []         -> acc
+    [e | rest] -> positive_res_edges(rest, pos_res_from(e, acc))
+
+  @total true
+  local fn pos_res_from(entry: Tuple(Int, Map(Int, Int)), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match entry
+    %[u, m] -> pos_res_nbrs(u, Std.Map.entries(m), acc)
+
+  @total true
+  local fn pos_res_nbrs(u: Int, nbrs: List(Tuple(Int, Int)), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match nbrs
+    []         -> acc
+    [e | rest] -> pos_res_nbrs(u, rest, pos_res_one(u, e, acc))
+
+  @total true
+  local fn pos_res_one(u: Int, e: Tuple(Int, Int), acc: List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match e
+    %[v, cap] ->
+      pickup
+        cap > 0 -> [%[u, v] | acc]
+        else    -> acc
+
+  local fn ssp_bf_rounds(rem: Int, es: List(Tuple(Int, Int)), costs: Map(Int, Map(Int, Int)), dists: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Map(Int, Int), Map(Int, Int)) = pickup
+    rem <= 0 -> %[dists, parent]
+    else     -> ssp_bf_next(rem - 1, es, costs, ssp_bf_pass(es, costs, dists, parent))
+
+  local fn ssp_bf_next(rem: Int, es: List(Tuple(Int, Int)), costs: Map(Int, Map(Int, Int)), st: Tuple(Map(Int, Int), Map(Int, Int))) -> Tuple(Map(Int, Int), Map(Int, Int)) = match st
+    %[d2, p2] -> ssp_bf_rounds(rem, es, costs, d2, p2)
+
+  @total true
+  local fn ssp_bf_pass(es: List(Tuple(Int, Int)), costs: Map(Int, Map(Int, Int)), dists: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Map(Int, Int), Map(Int, Int)) = match es
+    []         -> %[dists, parent]
+    [e | rest] -> ssp_bf_relax_after(rest, costs, ssp_bf_relax_one(e, costs, dists, parent))
+
+  @total true
+  local fn ssp_bf_relax_after(rest: List(Tuple(Int, Int)), costs: Map(Int, Map(Int, Int)), st: Tuple(Map(Int, Int), Map(Int, Int))) -> Tuple(Map(Int, Int), Map(Int, Int)) = match st
+    %[d2, p2] -> ssp_bf_pass(rest, costs, d2, p2)
+
+  @total true
+  local fn ssp_bf_relax_one(e: Tuple(Int, Int), costs: Map(Int, Map(Int, Int)), dists: Map(Int, Int), parent: Map(Int, Int)) -> Tuple(Map(Int, Int), Map(Int, Int)) = match e
+    %[u, v] ->
+      match Std.Map.fetch(dists, u)
+        None() ->
+          %[dists, parent]
+        Some(du) ->
+          let cand: Int = du + get_cap(costs, u, v)
+          match Std.Map.fetch(dists, v)
+            None() ->
+              %[Std.Map.put(dists, v, cand), Std.Map.put(parent, v, u)]
+            Some(dv) ->
+              pickup
+                cand < dv -> %[Std.Map.put(dists, v, cand), Std.Map.put(parent, v, u)]
+                else      -> %[dists, parent]

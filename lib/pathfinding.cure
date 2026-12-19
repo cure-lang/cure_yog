@@ -784,3 +784,45 @@ mod Yog.Pathfinding
   @total true
   local fn johnson_unreweight_one(e: Tuple(Int, Int), hu: Int, h: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match e
     %[v, d] -> Std.Map.put(acc, v, d - hu + Std.Map.get_or(h, v, 0))
+
+  # -- Lowest Common Ancestor (LCA) -------------------------------------------
+  ## Lowest common ancestor of `u` and `v` in a rooted tree (or BFS spanning
+  ## tree) rooted at `root`. Returns `None()` if `u` or `v` is unreachable.
+  fn lca(g: Graph, root: Int, u: Int, v: Int) -> Option(Int) = lca_after_bfs(lca_bfs(g, [root], Std.Map.put(no_int_map(), root, root), Std.Map.put(no_int_map(), root, 0)), u, v)
+
+  local fn lca_bfs(g: Graph, queue: List(Int), parent: Map(Int, Int), depth: Map(Int, Int)) -> Tuple(Map(Int, Int), Map(Int, Int)) = match queue
+    [] ->
+      %[parent, depth]
+    [x | rest] ->
+      let dx: Int = Std.Map.get_or(depth, x, 0)
+      lca_bfs_expand(g, rest, x, dx, Std.Map.keys(neighbors(g, x)), parent, depth, [])
+
+  local fn lca_bfs_expand(g: Graph, rest: List(Int), x: Int, dx: Int, nbrs: List(Int), parent: Map(Int, Int), depth: Map(Int, Int), added: List(Int)) -> Tuple(Map(Int, Int), Map(Int, Int)) = match nbrs
+    [] ->
+      lca_bfs(g, Std.List.append(rest, Std.List.reverse(added)), parent, depth)
+    [y | more] ->
+      pickup
+        Std.Map.has_key(parent, y) ->
+          lca_bfs_expand(g, rest, x, dx, more, parent, depth, added)
+        else ->
+          lca_bfs_expand(g, rest, x, dx, more, Std.Map.put(parent, y, x), Std.Map.put(depth, y, dx + 1), [y | added])
+
+  local fn lca_after_bfs(res: Tuple(Map(Int, Int), Map(Int, Int)), u: Int, v: Int) -> Option(Int) = match res
+    %[parent, depth] ->
+      pickup
+        not Std.Map.has_key(depth, u) or not Std.Map.has_key(depth, v) ->
+          None()
+        else ->
+          let du: Int = Std.Map.get_or(depth, u, 0)
+          let dv: Int = Std.Map.get_or(depth, v, 0)
+          let u2: Int = lift_up(u, du - dv, parent)
+          let v2: Int = lift_up(v, dv - du, parent)
+          Some(lca_walk_up(u2, v2, parent))
+
+  local fn lift_up(node: Int, steps: Int, parent: Map(Int, Int)) -> Int = pickup
+    steps <= 0 -> node
+    else       -> lift_up(Std.Map.get_or(parent, node, node), steps - 1, parent)
+
+  local fn lca_walk_up(u: Int, v: Int, parent: Map(Int, Int)) -> Int = pickup
+    u == v -> u
+    else   -> lca_walk_up(Std.Map.get_or(parent, u, u), Std.Map.get_or(parent, v, v), parent)

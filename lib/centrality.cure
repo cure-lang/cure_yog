@@ -390,3 +390,73 @@ mod Yog.Centrality
       acc
     [v | rest] ->
       katz_step(rest, g, scores, alpha_milli, Std.Map.put(acc, v, sum_preds(g, v, scores) * alpha_milli / 1000 + 1000))
+
+  # -- Brandes O(V*E) betweenness centrality ----------------------------------
+  ## Exact unweighted betweenness centrality using Brandes' O(V*E) algorithm,
+  ## scaled by 1000.
+  fn brandes_betweenness(g: Graph) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    brandes_all(ids, g, eigen_seed(ids, 0, no_int_map()))
+
+  @total true
+  local fn no_list_map() -> Map(Int, List(Int)) = Std.Map.new()
+
+  local fn brandes_all(ids: List(Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [s | rest] -> brandes_all(rest, g, brandes_from(s, g, acc))
+
+  local fn brandes_from(s: Int, g: Graph, cb: Map(Int, Int)) -> Map(Int, Int) = brandes_accumulate(brandes_bfs(g, [s], [], no_list_map(), Std.Map.put(no_int_map(), s, 1), Std.Map.put(no_int_map(), s, 0)), s, cb)
+
+  local fn brandes_bfs(g: Graph, queue: List(Int), stack: List(Int), preds: Map(Int, List(Int)), sigma: Map(Int, Int), dist: Map(Int, Int)) -> Tuple(List(Int), Map(Int, List(Int)), Map(Int, Int)) = match queue
+    [] ->
+      %[stack, preds, sigma]
+    [v | rest] ->
+      let dv: Int = Std.Map.get_or(dist, v, 0)
+      let sv: Int = Std.Map.get_or(sigma, v, 0)
+      brandes_expand(g, rest, [v | stack], v, dv, sv, Std.Map.keys(neighbors(g, v)), preds, sigma, dist, [])
+
+  local fn brandes_expand(g: Graph, rest: List(Int), stack: List(Int), v: Int, dv: Int, sv: Int, nbrs: List(Int), preds: Map(Int, List(Int)), sigma: Map(Int, Int), dist: Map(Int, Int), added: List(Int)) -> Tuple(List(Int), Map(Int, List(Int)), Map(Int, Int)) = match nbrs
+    [] ->
+      brandes_bfs(g, Std.List.append(rest, Std.List.reverse(added)), stack, preds, sigma, dist)
+    [w | more] ->
+      match Std.Map.fetch(dist, w)
+        None() ->
+          let dist2: Map(Int, Int) = Std.Map.put(dist, w, dv + 1)
+          let sigma2: Map(Int, Int) = Std.Map.put(sigma, w, sv)
+          let preds2: Map(Int, List(Int)) = Std.Map.put(preds, w, [v])
+          brandes_expand(g, rest, stack, v, dv, sv, more, preds2, sigma2, dist2, [w | added])
+        Some(dw) ->
+          pickup
+            dw == dv + 1 ->
+              let sigma2: Map(Int, Int) = Std.Map.put(sigma, w, Std.Map.get_or(sigma, w, 0) + sv)
+              let preds2: Map(Int, List(Int)) = Std.Map.put(preds, w, [v | Std.Map.get_or(preds, w, [])])
+              brandes_expand(g, rest, stack, v, dv, sv, more, preds2, sigma2, dist, added)
+            else ->
+              brandes_expand(g, rest, stack, v, dv, sv, more, preds, sigma, dist, added)
+
+  local fn brandes_accumulate(bfs_res: Tuple(List(Int), Map(Int, List(Int)), Map(Int, Int)), s: Int, cb: Map(Int, Int)) -> Map(Int, Int) = match bfs_res
+    %[stack, preds, sigma] -> brandes_back(stack, s, preds, sigma, no_int_map(), cb)
+
+  local fn brandes_back(stack: List(Int), s: Int, preds: Map(Int, List(Int)), sigma: Map(Int, Int), delta: Map(Int, Int), cb: Map(Int, Int)) -> Map(Int, Int) = match stack
+    [] ->
+      cb
+    [w | rest] ->
+      let dw: Int = Std.Map.get_or(delta, w, 0)
+      let sw: Int = Std.Map.get_or(sigma, w, 1)
+      let delta2: Map(Int, Int) = brandes_update_preds(Std.Map.get_or(preds, w, []), sw, dw, sigma, delta)
+      let cb2: Map(Int, Int) = brandes_bump_cb(w, s, dw, cb)
+      brandes_back(rest, s, preds, sigma, delta2, cb2)
+
+  @total true
+  local fn brandes_update_preds(ps: List(Int), sw: Int, dw: Int, sigma: Map(Int, Int), delta: Map(Int, Int)) -> Map(Int, Int) = match ps
+    [] ->
+      delta
+    [v | rest] ->
+      let sv: Int = Std.Map.get_or(sigma, v, 0)
+      let contrib: Int = sv * (1000 + dw) / sw
+      brandes_update_preds(rest, sw, dw, sigma, Std.Map.put(delta, v, Std.Map.get_or(delta, v, 0) + contrib))
+
+  @total true
+  local fn brandes_bump_cb(w: Int, s: Int, dw: Int, cb: Map(Int, Int)) -> Map(Int, Int) = pickup
+    w == s -> cb
+    else   -> Std.Map.put(cb, w, Std.Map.get_or(cb, w, 0) + dw)

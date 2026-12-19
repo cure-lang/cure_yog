@@ -175,3 +175,58 @@ mod Yog.Traversal
   fn acyclic(g: Graph) -> Bool = match topological_sort(g)
     Some(_) -> true
     None()  -> false
+
+  # -- Implicit state-space traversal -----------------------------------------
+  ## Implicit BFS over an unmaterialized state space defined by `next_fn`.
+  ## Returns `Some(path)` to the first state satisfying `goal_fn`, or `None()`.
+  fn implicit_bfs(start: Int, next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool) -> Option(List(Int)) = imp_bfs_loop([start], next_fn, goal_fn, Std.Map.put(no_int_map(), start, start), start)
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  local fn imp_bfs_loop(queue: List(Int), next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool, parent: Map(Int, Int), start: Int) -> Option(List(Int)) = match queue
+    [] ->
+      None()
+    [u | rest] ->
+      pickup
+        goal_fn(u) -> Some(imp_rebuild_path(u, start, parent, [u]))
+        else       -> imp_bfs_expand(rest, next_fn(u), u, next_fn, goal_fn, parent, start, [])
+
+  local fn imp_bfs_expand(rest: List(Int), nbrs: List(Int), u: Int, next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool, parent: Map(Int, Int), start: Int, added: List(Int)) -> Option(List(Int)) = match nbrs
+    [] ->
+      imp_bfs_loop(Std.List.append(rest, Std.List.reverse(added)), next_fn, goal_fn, parent, start)
+    [v | more] ->
+      pickup
+        Std.Map.has_key(parent, v) ->
+          imp_bfs_expand(rest, more, u, next_fn, goal_fn, parent, start, added)
+        else ->
+          imp_bfs_expand(rest, more, u, next_fn, goal_fn, Std.Map.put(parent, v, u), start, [v | added])
+
+  local fn imp_rebuild_path(cur: Int, start: Int, parent: Map(Int, Int), acc: List(Int)) -> List(Int) = pickup
+    cur == start ->
+      acc
+    else ->
+      let p: Int = Std.Map.get_or(parent, cur, start)
+      imp_rebuild_path(p, start, parent, [p | acc])
+
+  ## Implicit DFS over an unmaterialized state space, returning the first goal
+  ## state found (or `None()`).
+  fn implicit_dfs(start: Int, next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool) -> Option(Int) = imp_dfs_loop([start], next_fn, goal_fn, Std.Map.put(no_int_map(), start, 1))
+
+  local fn imp_dfs_loop(stack: List(Int), next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool, seen: Map(Int, Int)) -> Option(Int) = match stack
+    [] ->
+      None()
+    [u | rest] ->
+      pickup
+        goal_fn(u) -> Some(u)
+        else       -> imp_dfs_push(next_fn(u), rest, next_fn, goal_fn, seen)
+
+  local fn imp_dfs_push(nbrs: List(Int), stack: List(Int), next_fn: (Int) -> List(Int), goal_fn: (Int) -> Bool, seen: Map(Int, Int)) -> Option(Int) = match nbrs
+    [] ->
+      imp_dfs_loop(stack, next_fn, goal_fn, seen)
+    [v | more] ->
+      pickup
+        Std.Map.has_key(seen, v) ->
+          imp_dfs_push(more, stack, next_fn, goal_fn, seen)
+        else ->
+          imp_dfs_push(more, [v | stack], next_fn, goal_fn, Std.Map.put(seen, v, 1))

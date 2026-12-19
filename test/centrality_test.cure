@@ -145,3 +145,13 @@ mod Yog.CentralityTest
     let g = undirected() |> add_node(0, 0)
     let scores: Map(Int, Int) = katz_centrality(g, 100, 5)
     Std.Test.assert_eq(Std.Map.get_or(scores, 0, 0), 1000)
+
+  fn test_brandes_star_center_highest() -> Unit =
+    let b: Map(Int, Int) = brandes_betweenness(star4())
+    Std.Test.assert(Std.Map.get_or(b, 0, 0) > Std.Map.get_or(b, 1, 0))
+    Std.Test.assert_eq(Std.Map.get_or(b, 1, -1), 0)
+
+  fn test_brandes_path_middle() -> Unit =
+    let b: Map(Int, Int) = brandes_betweenness(path3())
+    Std.Test.assert_eq(Std.Map.get_or(b, 1, 0), 1000)
+    Std.Test.assert_eq(Std.Map.get_or(b, 0, -1), 0)
