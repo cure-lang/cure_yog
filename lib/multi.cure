@@ -1,0 +1,118 @@
+mod Yog.Multi
+  ###
+  Multigraph data structure supporting parallel edges between the same pair of
+  nodes, each identified by a unique integer edge id.
+  ###
+
+  use Std.{Map, List}
+  use Yog.Graph
+
+  ## A single edge in a multigraph.
+  rec MultiEdge
+    id: Int
+    from: Int
+    to: Int
+    weight: Int
+
+  ## A multigraph (directed or undirected) with parallel edges.
+  rec MultiGraph
+    kind: Kind
+    nodes: Map(Int, Int)
+    edge_map: Map(Int, MultiEdge)
+    next_edge_id: Int
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  @total true
+  local fn no_edge_map() -> Map(Int, MultiEdge) = Std.Map.new()
+
+  ## Create an empty directed multigraph.
+  @total true
+  fn new_multi_directed() -> MultiGraph = MultiGraph{kind: Directed(), nodes: no_int_map(), edge_map: no_edge_map(), next_edge_id: 0}
+
+  ## Create an empty undirected multigraph.
+  @total true
+  fn new_multi_undirected() -> MultiGraph = MultiGraph{kind: Undirected(), nodes: no_int_map(), edge_map: no_edge_map(), next_edge_id: 0}
+
+  ## Add a node with id `id` and data `data`.
+  @total true
+  fn multi_add_node(mg: MultiGraph, id: Int, data: Int) -> MultiGraph = MultiGraph{mg | nodes: Std.Map.put(mg.nodes, id, data)}
+
+  ## Add a parallel edge from `from` to `to` with weight `w`.
+  ## Automatically creates missing endpoint nodes.
+  @total true
+  fn multi_add_edge(mg: MultiGraph, from: Int, to: Int, w: Int) -> MultiGraph =
+    let eid: Int = mg.next_edge_id
+    let e: MultiEdge = MultiEdge{id: eid, from: from, to: to, weight: w}
+    let nodes1: Map(Int, Int) = ensure_node(ensure_node(mg.nodes, from), to)
+    MultiGraph{kind: mg.kind, nodes: nodes1, edge_map: Std.Map.put(mg.edge_map, eid, e), next_edge_id: eid + 1}
+
+  @total true
+  local fn ensure_node(nodes: Map(Int, Int), id: Int) -> Map(Int, Int) = pickup
+    Std.Map.has_key(nodes, id) -> nodes
+    else                       -> Std.Map.put(nodes, id, id)
+
+  ## Remove the edge with edge id `eid`.
+  @total true
+  fn multi_remove_edge(mg: MultiGraph, eid: Int) -> MultiGraph = MultiGraph{mg | edge_map: Std.Map.remove(mg.edge_map, eid)}
+
+  ## Number of nodes in the multigraph.
+  @total true
+  fn multi_node_count(mg: MultiGraph) -> Int = Std.Map.size(mg.nodes)
+
+  ## Number of parallel edges in the multigraph.
+  @total true
+  fn multi_edge_count(mg: MultiGraph) -> Int = Std.Map.size(mg.edge_map)
+
+  ## All parallel edges connecting `u` and `v`.
+  @total true
+  fn multi_edges_between(mg: MultiGraph, u: Int, v: Int) -> List(MultiEdge) = filter_between(Std.Map.values(mg.edge_map), mg.kind, u, v)
+
+  @total true
+  local fn filter_between(es: List(MultiEdge), kind: Kind, u: Int, v: Int) -> List(MultiEdge) = match es
+    [] ->
+      []
+    [e | rest] ->
+      pickup
+        matches_endpoints(e, kind, u, v) -> [e | filter_between(rest, kind, u, v)]
+        else                             -> filter_between(rest, kind, u, v)
+
+  @total true
+  local fn matches_endpoints(e: MultiEdge, kind: Kind, u: Int, v: Int) -> Bool = match kind
+    Directed()   -> e.from == u and e.to == v
+    Undirected() -> e.from == u and e.to == v or e.from == v and e.to == u
+
+  ## Collapse parallel edges into a simple `Graph`, keeping the minimum weight
+  ## between each pair of nodes.
+  @total true
+  fn multi_to_simple(mg: MultiGraph) -> Graph =
+    let base: Graph = copy_nodes(Std.Map.entries(mg.nodes), blank_for_kind(mg.kind))
+    collapse_edges(Std.Map.values(mg.edge_map), base)
+
+  @total true
+  local fn blank_for_kind(kind: Kind) -> Graph = match kind
+    Directed()   -> directed()
+    Undirected() -> undirected()
+
+  @total true
+  local fn copy_nodes(es: List(Tuple(Int, Int)), g: Graph) -> Graph = match es
+    []         -> g
+    [e | rest] -> copy_nodes(rest, copy_node_one(e, g))
+
+  @total true
+  local fn copy_node_one(e: Tuple(Int, Int), g: Graph) -> Graph = match e
+    %[id, data] -> add_node(g, id, data)
+
+  @total true
+  local fn collapse_edges(es: List(MultiEdge), g: Graph) -> Graph = match es
+    [] ->
+      g
+    [e | rest] ->
+      match edge_weight(g, e.from, e.to)
+        None() ->
+          collapse_edges(rest, add_edge(g, e.from, e.to, e.weight))
+        Some(old_w) ->
+          pickup
+            e.weight < old_w -> collapse_edges(rest, add_edge(g, e.from, e.to, e.weight))
+            else             -> collapse_edges(rest, g)

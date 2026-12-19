@@ -1,0 +1,36 @@
+mod Yog.DAG.ModelTest
+  ###
+  Tests for `Yog.DAG.Model`.
+  ###
+
+  use Std.{Test, List}
+  use Yog.Graph
+  use Yog.DAG.Model
+
+  fn test_from_graph_accepts_dag() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    match from_graph(g)
+      None()  -> Std.Test.assert(false)
+      Some(d) -> Std.Test.assert_eq(Std.List.length(dag_order(d)), 2)
+
+  fn test_from_graph_rejects_cycle() -> Unit =
+    let g = directed() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1) |> add_edge(1, 0, 1)
+    match from_graph(g)
+      None()  -> Std.Test.assert(true)
+      Some(_) -> Std.Test.assert(false)
+
+  fn test_from_graph_rejects_undirected() -> Unit =
+    let g = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_edge(0, 1, 1)
+    match from_graph(g)
+      None()  -> Std.Test.assert(true)
+      Some(_) -> Std.Test.assert(false)
+
+  fn test_dag_add_edge_rejects_cycle() -> Unit =
+    let d0 = empty_dag() |> dag_add_node(0, 0) |> dag_add_node(1, 1)
+    match dag_add_edge(d0, 0, 1, 1)
+      None() ->
+        Std.Test.assert(false)
+      Some(d1) ->
+        match dag_add_edge(d1, 1, 0, 1)
+          None()  -> Std.Test.assert(true)
+          Some(_) -> Std.Test.assert(false)

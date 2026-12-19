@@ -1,0 +1,46 @@
+mod Yog.DAG.Model
+  ###
+  Enforced-acyclic DAG wrapper (`Dag`) guaranteeing that every constructed
+  instance is a directed acyclic graph.
+  ###
+
+  use Std.List
+  use Yog.{Graph, Traversal}
+
+  ## A directed graph proven acyclic at construction / mutation time.
+  rec Dag
+    graph: Graph
+
+  ## Create an empty DAG.
+  @total true
+  fn empty_dag() -> Dag = Dag{graph: directed()}
+
+  ## Validate and wrap a directed `Graph` as a `Dag`.
+  ## Returns `None()` if `g` is undirected or contains a cycle.
+  fn from_graph(g: Graph) -> Option(Dag) = match g.kind
+    Undirected() ->
+      None()
+    Directed() ->
+      pickup
+        acyclic(g) -> Some(Dag{graph: g})
+        else       -> None()
+
+  ## Add a node to the DAG (cannot introduce a cycle).
+  @total true
+  fn dag_add_node(d: Dag, id: Int, data: Int) -> Dag = Dag{graph: add_node(d.graph, id, data)}
+
+  ## Add an edge to the DAG, returning `None()` if it would create a cycle.
+  fn dag_add_edge(d: Dag, u: Int, v: Int, w: Int) -> Option(Dag) =
+    let g2: Graph = add_edge(d.graph, u, v, w)
+    pickup
+      acyclic(g2) -> Some(Dag{graph: g2})
+      else        -> None()
+
+  ## Extract the underlying `Graph`.
+  @total true
+  fn unwrap_dag(d: Dag) -> Graph = d.graph
+
+  ## Compute a topological ordering of the DAG.
+  fn dag_order(d: Dag) -> List(Int) = match topological_sort(d.graph)
+    None()    -> []
+    Some(ord) -> ord

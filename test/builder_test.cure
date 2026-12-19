@@ -1,0 +1,28 @@
+mod Yog.BuilderTest
+  ###
+  Tests for `Yog.Builder` (LabeledBuilder and toroidal_grid).
+  ###
+
+  use Std.{Test, Map}
+  use Yog.{Graph, Builder}
+
+  fn test_labeled_builder_nodes_and_edges() -> Unit =
+    let b = new_labeled_directed() |> add_labeled_edge("NYC", "BOS", 215) |> add_labeled_edge("BOS", "MTL", 310)
+    let g = to_graph(b)
+    Std.Test.assert_eq(node_count(g), 3)
+    Std.Test.assert_eq(edge_count(g), 2)
+
+  fn test_labeled_lookup_roundtrip() -> Unit =
+    let b = new_labeled_undirected() |> add_labeled_node("alpha") |> add_labeled_node("beta")
+    match lookup_id(b, "beta")
+      None()   -> Std.Test.assert(false)
+      Some(id) -> Std.Test.assert_eq(lookup_label(b, id), Some("beta"))
+
+  fn test_labeled_duplicate_node_noop() -> Unit =
+    let b = new_labeled_directed() |> add_labeled_node("x") |> add_labeled_node("x")
+    Std.Test.assert_eq(node_count(to_graph(b)), 1)
+
+  fn test_toroidal_grid_4_regular() -> Unit =
+    let g = toroidal_grid(3, 3)
+    Std.Test.assert_eq(node_count(g), 9)
+    Std.Test.assert_eq(Std.Map.size(neighbors(g, 0)), 4)

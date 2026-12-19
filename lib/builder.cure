@@ -1,0 +1,84 @@
+mod Yog.Builder
+  ###
+  Graph builders: string-labeled graph builder and toroidal 2D grid builder.
+
+  `LabeledBuilder` bridges string node labels to `Yog.Graph`'s integer node
+  ids, maintaining bidirectional `label <-> id` maps.
+  ###
+
+  use Std.{Map, String}
+  use Yog.Graph
+
+  ## A builder that maps `String` node labels to integer ids inside a `Graph`.
+  rec LabeledBuilder
+    graph: Graph
+    label_to_id: Map(String, Int)
+    id_to_label: Map(Int, String)
+    next_id: Int
+
+  @total true
+  local fn no_str_to_int() -> Map(String, Int) = Std.Map.new()
+
+  @total true
+  local fn no_int_to_str() -> Map(Int, String) = Std.Map.new()
+
+  ## An empty labeled builder for a directed graph.
+  @total true
+  fn new_labeled_directed() -> LabeledBuilder = LabeledBuilder{graph: directed(), label_to_id: no_str_to_int(), id_to_label: no_int_to_str(), next_id: 0}
+
+  ## An empty labeled builder for an undirected graph.
+  @total true
+  fn new_labeled_undirected() -> LabeledBuilder = LabeledBuilder{graph: undirected(), label_to_id: no_str_to_int(), id_to_label: no_int_to_str(), next_id: 0}
+
+  ## Ensure a node with `label` exists in the builder.
+  @total true
+  fn add_labeled_node(b: LabeledBuilder, label: String) -> LabeledBuilder = match Std.Map.fetch(b.label_to_id, label)
+    Some(_) ->
+      b
+    None() ->
+      let id: Int = b.next_id
+      LabeledBuilder{graph: add_node(b.graph, id, id), label_to_id: Std.Map.put(b.label_to_id, label, id), id_to_label: Std.Map.put(b.id_to_label, id, label), next_id: id + 1}
+
+  ## Add a weighted edge between `from_label` and `to_label`, creating missing nodes.
+  @total true
+  fn add_labeled_edge(b: LabeledBuilder, from_label: String, to_label: String, w: Int) -> LabeledBuilder =
+    let b1: LabeledBuilder = add_labeled_node(add_labeled_node(b, from_label), to_label)
+    let u: Int = Std.Map.get_or(b1.label_to_id, from_label, 0)
+    let v: Int = Std.Map.get_or(b1.label_to_id, to_label, 0)
+    LabeledBuilder{b1 | graph: add_edge(b1.graph, u, v, w)}
+
+  ## Look up the integer id of `label`.
+  @total true
+  fn lookup_id(b: LabeledBuilder, label: String) -> Option(Int) = Std.Map.fetch(b.label_to_id, label)
+
+  ## Look up the string label of `id`.
+  @total true
+  fn lookup_label(b: LabeledBuilder, id: Int) -> Option(String) = Std.Map.fetch(b.id_to_label, id)
+
+  ## Extract the underlying `Graph`.
+  @total true
+  fn to_graph(b: LabeledBuilder) -> Graph = b.graph
+
+  # -- Toroidal 2D grid -------------------------------------------------------
+  ## A `rows x cols` undirected toroidal grid (wrap-around on both axes).
+  fn toroidal_grid(rows: Int, cols: Int) -> Graph = pickup
+    rows <= 0 or cols <= 0 -> undirected()
+    else                   -> torus_edges(0, rows, cols, add_n_nodes(0, rows * cols, undirected()))
+
+  local fn add_n_nodes(i: Int, n: Int, g: Graph) -> Graph = pickup
+    i >= n -> g
+    else   -> add_n_nodes(i + 1, n, add_node(g, i, i))
+
+  local fn torus_edges(r: Int, rows: Int, cols: Int, g: Graph) -> Graph = pickup
+    r >= rows -> g
+    else      -> torus_edges(r + 1, rows, cols, torus_row(r, 0, rows, cols, g))
+
+  local fn torus_row(r: Int, c: Int, rows: Int, cols: Int, g: Graph) -> Graph = pickup
+    c >= cols ->
+      g
+    else ->
+      let id: Int = r * cols + c
+      let right: Int = r * cols + (c + 1) % cols
+      let down: Int = (r + 1) % rows * cols + c
+      let g1: Graph = add_edge(g, id, right, 1)
+      torus_row(r, c + 1, rows, cols, add_edge(g1, id, down, 1))

@@ -1,0 +1,27 @@
+mod Yog.MultiTest
+  ###
+  Tests for `Yog.Multi`.
+  ###
+
+  use Std.{Test, List}
+  use Yog.{Graph, Multi}
+
+  fn test_parallel_edges_preserved() -> Unit =
+    let mg = new_multi_directed() |> multi_add_edge(0, 1, 5) |> multi_add_edge(0, 1, 2) |> multi_add_edge(0, 1, 8)
+    Std.Test.assert_eq(multi_node_count(mg), 2)
+    Std.Test.assert_eq(multi_edge_count(mg), 3)
+    Std.Test.assert_eq(Std.List.length(multi_edges_between(mg, 0, 1)), 3)
+
+  fn test_remove_edge_by_id() -> Unit =
+    let mg = new_multi_directed() |> multi_add_edge(0, 1, 5) |> multi_add_edge(0, 1, 2) |> multi_remove_edge(0)
+    Std.Test.assert_eq(multi_edge_count(mg), 1)
+
+  fn test_undirected_edges_between() -> Unit =
+    let mg = new_multi_undirected() |> multi_add_edge(0, 1, 3) |> multi_add_edge(1, 0, 7)
+    Std.Test.assert_eq(Std.List.length(multi_edges_between(mg, 0, 1)), 2)
+
+  fn test_collapse_to_simple_keeps_min_weight() -> Unit =
+    let mg = new_multi_directed() |> multi_add_edge(0, 1, 5) |> multi_add_edge(0, 1, 2) |> multi_add_edge(0, 1, 8)
+    let g = multi_to_simple(mg)
+    Std.Test.assert_eq(edge_count(g), 1)
+    Std.Test.assert_eq(edge_weight(g, 0, 1), Some(2))

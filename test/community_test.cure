@@ -1,0 +1,40 @@
+mod Yog.CommunityTest
+  ###
+  Tests for `Yog.Community` (Modularity, Label Propagation, Louvain, Girvan-Newman).
+  ###
+
+  use Std.{Test, Map, List}
+  use Yog.{Graph, Community}
+
+  ## Two triangles {0,1,2} and {3,4,5} joined by a single bridge (2,3).
+  fn two_triangles() -> Graph = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_node(5, 5) |> add_edge(0, 1, 1) |> add_edge(1, 2, 1) |> add_edge(2, 0, 1) |> add_edge(3, 4, 1) |> add_edge(4, 5, 1) |> add_edge(5, 3, 1) |> add_edge(2, 3, 1)
+
+  fn test_modularity_positive_for_good_split() -> Unit =
+    let p = Std.Map.new() |> Std.Map.put(0, 0) |> Std.Map.put(1, 0) |> Std.Map.put(2, 0) |> Std.Map.put(3, 1) |> Std.Map.put(4, 1) |> Std.Map.put(5, 1)
+    Std.Test.assert(modularity(two_triangles(), p) > 250)
+
+  fn test_modularity_zero_for_single_community() -> Unit =
+    let p = Std.Map.new() |> Std.Map.put(0, 0) |> Std.Map.put(1, 0) |> Std.Map.put(2, 0) |> Std.Map.put(3, 0) |> Std.Map.put(4, 0) |> Std.Map.put(5, 0)
+    Std.Test.assert_eq(modularity(two_triangles(), p), 0)
+
+  fn test_lpa_covers_all_nodes() -> Unit =
+    let part = label_propagation(two_triangles(), 20)
+    Std.Test.assert_eq(Std.Map.size(part), 6)
+
+  fn test_lpa_groups_triangles() -> Unit =
+    let part = label_propagation(two_triangles(), 20)
+    Std.Test.assert_eq(Std.Map.get_or(part, 0, -1), Std.Map.get_or(part, 1, -2))
+    Std.Test.assert_eq(Std.Map.get_or(part, 3, -1), Std.Map.get_or(part, 4, -2))
+
+  fn test_louvain_finds_two_communities() -> Unit =
+    let part = louvain(two_triangles(), 10)
+    Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)
+
+  fn test_louvain_positive_modularity() -> Unit =
+    let g = two_triangles()
+    let part = louvain(g, 10)
+    Std.Test.assert(modularity(g, part) > 250)
+
+  fn test_girvan_newman_splits_bridge() -> Unit =
+    let comps = girvan_newman(two_triangles(), 2)
+    Std.Test.assert_eq(Std.List.length(comps), 2)

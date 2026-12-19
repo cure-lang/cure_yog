@@ -1,0 +1,291 @@
+mod Yog.Community
+  ###
+  Community detection algorithms and modularity metrics.
+
+  - **Modularity** (`modularity/2`) — Newman-Girvan modularity scaled by 1000.
+  - **Label Propagation** (`label_propagation/2`) — fast iterative majority-label clustering.
+  - **Louvain** (`louvain/2`) — greedy modularity optimization.
+  - **Girvan-Newman** (`girvan_newman/2`) — divisive edge-betweenness clustering.
+  - **Community Grouping** (`community_groups/1`) — partition map to node lists.
+  ###
+
+  use Std.{Map, List}
+  use Yog.{Graph, Connectivity, Pathfinding}
+
+  @total true
+  local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  @total true
+  local fn no_list_map() -> Map(Int, List(Int)) = Std.Map.new()
+
+  ## Group node ids by their assigned community id.
+  @total true
+  fn community_groups(partition: Map(Int, Int)) -> List(List(Int)) = Std.Map.values(group_entries(Std.Map.entries(partition), no_list_map()))
+
+  @total true
+  local fn group_entries(es: List(Tuple(Int, Int)), acc: Map(Int, List(Int))) -> Map(Int, List(Int)) = match es
+    []         -> acc
+    [e | rest] -> group_entries(rest, group_one(e, acc))
+
+  @total true
+  local fn group_one(e: Tuple(Int, Int), acc: Map(Int, List(Int))) -> Map(Int, List(Int)) = match e
+    %[v, c] ->
+      match Std.Map.fetch(acc, c)
+        None()   -> Std.Map.put(acc, c, [v])
+        Some(xs) -> Std.Map.put(acc, c, [v | xs])
+
+  # -- Modularity -------------------------------------------------------------
+  ## Newman-Girvan modularity `Q` of `partition` on `g`, scaled by 1000
+  ## (range roughly `-500 .. 1000`).
+  @total true
+  fn modularity(g: Graph, partition: Map(Int, Int)) -> Int =
+    let two_m: Int = total_weight(edges(g), 0)
+    pickup
+      two_m == 0 ->
+        0
+      else ->
+        let in_sum: Int = intra_weight(edges(g), partition, 0)
+        let deg_by_c: Map(Int, Int) = comm_degrees(node_ids(g), g, partition, no_int_map())
+        let sq_sum: Int = sum_squares(Std.Map.values(deg_by_c), 0)
+        (in_sum * two_m - sq_sum) * 1000 / (two_m * two_m)
+
+  @total true
+  local fn total_weight(es: List(Tuple(Int, Int, Int)), acc: Int) -> Int = match es
+    []         -> acc
+    [e | rest] -> total_weight(rest, acc + edge_w(e))
+
+  @total true
+  local fn edge_w(e: Tuple(Int, Int, Int)) -> Int = match e
+    %[_u, _v, w] -> w
+
+  @total true
+  local fn intra_weight(es: List(Tuple(Int, Int, Int)), part: Map(Int, Int), acc: Int) -> Int = match es
+    []         -> acc
+    [e | rest] -> intra_weight(rest, part, acc + intra_one(e, part))
+
+  @total true
+  local fn intra_one(e: Tuple(Int, Int, Int), part: Map(Int, Int)) -> Int = match e
+    %[u, v, w] ->
+      pickup
+        Std.Map.get_or(part, u, u) == Std.Map.get_or(part, v, v) -> w
+        else -> 0
+
+  @total true
+  local fn node_w_deg(g: Graph, v: Int) -> Int = sum_nbr_w(Std.Map.entries(neighbors(g, v)), 0)
+
+  @total true
+  local fn sum_nbr_w(es: List(Tuple(Int, Int)), acc: Int) -> Int = match es
+    []         -> acc
+    [e | rest] -> sum_nbr_w(rest, acc + pair_second(e))
+
+  @total true
+  local fn pair_second(e: Tuple(Int, Int)) -> Int = match e
+    %[_k, w] -> w
+
+  @total true
+  local fn comm_degrees(ids: List(Int), g: Graph, part: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    [] ->
+      acc
+    [v | rest] ->
+      let c: Int = Std.Map.get_or(part, v, v)
+      let d: Int = node_w_deg(g, v)
+      comm_degrees(rest, g, part, Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + d))
+
+  @total true
+  local fn sum_squares(xs: List(Int), acc: Int) -> Int = match xs
+    []         -> acc
+    [x | rest] -> sum_squares(rest, acc + x * x)
+
+  # -- Label Propagation ------------------------------------------------------
+  ## Detect communities via synchronous/asynchronous label propagation.
+  fn label_propagation(g: Graph, max_iters: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    lpa_loop(g, ids, init_singleton(ids, no_int_map()), max_iters)
+
+  @total true
+  local fn init_singleton(ids: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [v | rest] -> init_singleton(rest, Std.Map.put(acc, v, v))
+
+  local fn lpa_loop(g: Graph, ids: List(Int), labels: Map(Int, Int), rem: Int) -> Map(Int, Int) = pickup
+    rem <= 0 -> labels
+    else     -> lpa_after_pass(g, ids, lpa_pass(ids, g, labels, false), rem)
+
+  local fn lpa_after_pass(g: Graph, ids: List(Int), res: Tuple(Map(Int, Int), Bool), rem: Int) -> Map(Int, Int) = match res
+    %[labels2, changed] ->
+      pickup
+        changed -> lpa_loop(g, ids, labels2, rem - 1)
+        else    -> labels2
+
+  local fn lpa_pass(ids: List(Int), g: Graph, labels: Map(Int, Int), changed: Bool) -> Tuple(Map(Int, Int), Bool) = match ids
+    [] ->
+      %[labels, changed]
+    [v | rest] ->
+      let nbrs: List(Tuple(Int, Int)) = Std.Map.entries(neighbors(g, v))
+      let cur: Int = Std.Map.get_or(labels, v, v)
+      let best: Int = best_neighbor_label(nbrs, labels, cur)
+      pickup
+        best == cur -> lpa_pass(rest, g, labels, changed)
+        else        -> lpa_pass(rest, g, Std.Map.put(labels, v, best), true)
+
+  @total true
+  local fn best_neighbor_label(nbrs: List(Tuple(Int, Int)), labels: Map(Int, Int), fallback: Int) -> Int =
+    let counts: Map(Int, Int) = count_nbr_labels(nbrs, labels, no_int_map())
+    pick_top_label(Std.Map.entries(counts), fallback, -1)
+
+  @total true
+  local fn count_nbr_labels(nbrs: List(Tuple(Int, Int)), labels: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match nbrs
+    []         -> acc
+    [e | rest] -> count_nbr_labels(rest, labels, count_nbr_one(e, labels, acc))
+
+  @total true
+  local fn count_nbr_one(e: Tuple(Int, Int), labels: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[u, w] ->
+      let lbl: Int = Std.Map.get_or(labels, u, u)
+      Std.Map.put(acc, lbl, Std.Map.get_or(acc, lbl, 0) + w)
+
+  @total true
+  local fn pick_top_label(es: List(Tuple(Int, Int)), best_lbl: Int, best_cnt: Int) -> Int = match es
+    []         -> best_lbl
+    [e | rest] -> pick_top_one(e, rest, best_lbl, best_cnt)
+
+  @total true
+  local fn pick_top_one(e: Tuple(Int, Int), rest: List(Tuple(Int, Int)), best_lbl: Int, best_cnt: Int) -> Int = match e
+    %[lbl, cnt] ->
+      pickup
+        cnt > best_cnt                     -> pick_top_label(rest, lbl, cnt)
+        cnt == best_cnt and lbl < best_lbl -> pick_top_label(rest, lbl, cnt)
+        else                               -> pick_top_label(rest, best_lbl, best_cnt)
+
+  # -- Louvain (greedy modularity optimization) -------------------------------
+  ## Detect communities by greedy modularity maximization (Louvain phase 1).
+  fn louvain(g: Graph, max_passes: Int) -> Map(Int, Int) =
+    let ids: List(Int) = node_ids(g)
+    let two_m: Int = total_weight(edges(g), 0)
+    let part0: Map(Int, Int) = init_singleton(ids, no_int_map())
+    pickup
+      two_m == 0 -> part0
+      else       -> louvain_loop(g, ids, part0, two_m, max_passes)
+
+  local fn louvain_loop(g: Graph, ids: List(Int), part: Map(Int, Int), two_m: Int, rem: Int) -> Map(Int, Int) = pickup
+    rem <= 0 -> part
+    else     -> louvain_after(g, ids, louvain_pass(ids, g, part, two_m, false), two_m, rem)
+
+  local fn louvain_after(g: Graph, ids: List(Int), res: Tuple(Map(Int, Int), Bool), two_m: Int, rem: Int) -> Map(Int, Int) = match res
+    %[part2, moved] ->
+      pickup
+        moved -> louvain_loop(g, ids, part2, two_m, rem - 1)
+        else  -> part2
+
+  local fn louvain_pass(ids: List(Int), g: Graph, part: Map(Int, Int), two_m: Int, moved: Bool) -> Tuple(Map(Int, Int), Bool) = match ids
+    [] ->
+      %[part, moved]
+    [v | rest] ->
+      let cur_c: Int = Std.Map.get_or(part, v, v)
+      let base_q: Int = modularity(g, part)
+      let cand_cs: List(Int) = neighbor_comms(Std.Map.keys(neighbors(g, v)), part, [])
+      let best_c: Int = louvain_best_comm(cand_cs, v, g, part, cur_c, base_q)
+      pickup
+        best_c == cur_c -> louvain_pass(rest, g, part, two_m, moved)
+        else            -> louvain_pass(rest, g, Std.Map.put(part, v, best_c), two_m, true)
+
+  @total true
+  local fn neighbor_comms(nbrs: List(Int), part: Map(Int, Int), acc: List(Int)) -> List(Int) = match nbrs
+    [] ->
+      acc
+    [u | rest] ->
+      let c: Int = Std.Map.get_or(part, u, u)
+      pickup
+        in_list(acc, c) -> neighbor_comms(rest, part, acc)
+        else            -> neighbor_comms(rest, part, [c | acc])
+
+  @total true
+  local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
+    [] ->
+      false
+    [h | t] ->
+      pickup
+        h == x -> true
+        else   -> in_list(t, x)
+
+  @total true
+  local fn louvain_best_comm(cands: List(Int), v: Int, g: Graph, part: Map(Int, Int), best_c: Int, best_q: Int) -> Int = match cands
+    [] ->
+      best_c
+    [c | rest] ->
+      let q: Int = modularity(g, Std.Map.put(part, v, c))
+      pickup
+        q > best_q -> louvain_best_comm(rest, v, g, part, c, q)
+        else       -> louvain_best_comm(rest, v, g, part, best_c, best_q)
+
+  # -- Girvan-Newman ----------------------------------------------------------
+  ## Divisive community detection by iteratively removing the highest-betweenness
+  ## edge until at least `target_communities` connected components exist.
+  fn girvan_newman(g: Graph, target_communities: Int) -> List(List(Int)) =
+    let comps: List(List(Int)) = connected_components(g)
+    pickup
+      Std.List.length(comps) >= target_communities or edge_count(g) == 0 ->
+        comps
+      else ->
+        let top_edge: Tuple(Int, Int) = highest_betweenness_edge(g)
+        girvan_newman(remove_pair(g, top_edge), target_communities)
+
+  @total true
+  local fn remove_pair(g: Graph, e: Tuple(Int, Int)) -> Graph = match e
+    %[u, v] -> remove_edge(g, u, v)
+
+  local fn highest_betweenness_edge(g: Graph) -> Tuple(Int, Int) =
+    let scores: Map(Tuple(Int, Int), Int) = edge_betweenness_all(node_ids(g), g, no_edge_score_map())
+    pick_max_edge(Std.Map.entries(scores), %[0, 0], -1)
+
+  @total true
+  local fn no_edge_score_map() -> Map(Tuple(Int, Int), Int) = Std.Map.new()
+
+  local fn edge_betweenness_all(ids: List(Int), g: Graph, acc: Map(Tuple(Int, Int), Int)) -> Map(Tuple(Int, Int), Int) = match ids
+    []         -> acc
+    [s | rest] -> edge_betweenness_all(rest, g, eb_from_source(s, g, unweighted_distances(g, s), acc))
+
+  local fn eb_from_source(s: Int, g: Graph, dists: Map(Int, Int), acc: Map(Tuple(Int, Int), Int)) -> Map(Tuple(Int, Int), Int) = eb_walk_targets(Std.Map.keys(dists), s, g, dists, acc)
+
+  local fn eb_walk_targets(targets: List(Int), s: Int, g: Graph, dists: Map(Int, Int), acc: Map(Tuple(Int, Int), Int)) -> Map(Tuple(Int, Int), Int) = match targets
+    [] ->
+      acc
+    [t | rest] ->
+      pickup
+        t == s -> eb_walk_targets(rest, s, g, dists, acc)
+        else   -> eb_walk_targets(rest, s, g, dists, eb_trace_back(t, s, g, dists, acc))
+
+  local fn eb_trace_back(cur: Int, s: Int, g: Graph, dists: Map(Int, Int), acc: Map(Tuple(Int, Int), Int)) -> Map(Tuple(Int, Int), Int) = pickup
+    cur == s ->
+      acc
+    else ->
+      let dc: Int = Std.Map.get_or(dists, cur, 0)
+      let pred: Int = find_sp_pred(Std.Map.keys(neighbors(g, cur)), dists, dc - 1, s)
+      let key: Tuple(Int, Int) = norm_pair(pred, cur)
+      eb_trace_back(pred, s, g, dists, Std.Map.put(acc, key, Std.Map.get_or(acc, key, 0) + 1))
+
+  @total true
+  local fn find_sp_pred(nbrs: List(Int), dists: Map(Int, Int), want_d: Int, fallback: Int) -> Int = match nbrs
+    [] ->
+      fallback
+    [u | rest] ->
+      pickup
+        Std.Map.get_or(dists, u, -999) == want_d -> u
+        else                                     -> find_sp_pred(rest, dists, want_d, fallback)
+
+  @total true
+  local fn norm_pair(a: Int, b: Int) -> Tuple(Int, Int) = pickup
+    a <= b -> %[a, b]
+    else   -> %[b, a]
+
+  @total true
+  local fn pick_max_edge(es: List(Tuple(Tuple(Int, Int), Int)), best_e: Tuple(Int, Int), best_v: Int) -> Tuple(Int, Int) = match es
+    []         -> best_e
+    [e | rest] -> pick_max_edge_one(e, rest, best_e, best_v)
+
+  @total true
+  local fn pick_max_edge_one(e: Tuple(Tuple(Int, Int), Int), rest: List(Tuple(Tuple(Int, Int), Int)), best_e: Tuple(Int, Int), best_v: Int) -> Tuple(Int, Int) = match e
+    %[pair, v] ->
+      pickup
+        v > best_v -> pick_max_edge(rest, pair, v)
+        else       -> pick_max_edge(rest, best_e, best_v)
