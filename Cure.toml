@@ -12,4 +12,5 @@ optimize = false
 [doc]
 title = "yog_cure"
 main = "Yog"
+logo = "stuff/logo.png"
 extras = ["README.md", "PARITY.md", "CHANGELOG.md", "NOTES.md"]
