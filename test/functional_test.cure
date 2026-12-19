@@ -1,0 +1,35 @@
+mod Yog.FunctionalTest
+  ###
+  Tests for `Yog.Functional` (FGL inductive graph decomposition).
+  ###
+
+  use Std.Test
+  use Yog.{Graph, Functional}
+
+  fn path3() -> Graph = directed() |> add_node(0, 10) |> add_node(1, 20) |> add_node(2, 30) |> add_edge(0, 1, 5) |> add_edge(1, 2, 7)
+
+  fn test_match_node_and_embed_roundtrip() -> Unit = match match_node(path3(), 1)
+    None() ->
+      Std.Test.assert(false)
+    Some(pair) ->
+      match pair
+        %[ctx, rem] ->
+          Std.Test.assert_eq(node_count(rem), 2)
+          let rebuilt = embed(ctx, rem)
+          Std.Test.assert_eq(node_count(rebuilt), 3)
+          Std.Test.assert_eq(edge_weight(rebuilt, 0, 1), Some(5))
+          Std.Test.assert_eq(edge_weight(rebuilt, 1, 2), Some(7))
+
+  fn test_match_missing_returns_none() -> Unit = match match_node(path3(), 99)
+    None()  -> Std.Test.assert(true)
+    Some(_) -> Std.Test.assert(false)
+
+  fn test_ufold_sums_node_labels() -> Unit =
+    let total = ufold(path3(), 0, fn(ctx, acc) -> acc + ctx.label)
+    Std.Test.assert_eq(total, 60)
+
+  fn test_grev_reverses_edges() -> Unit =
+    let r = grev(path3())
+    Std.Test.assert_eq(edge_weight(r, 1, 0), Some(5))
+    Std.Test.assert_eq(edge_weight(r, 2, 1), Some(7))
+    Std.Test.assert_eq(edge_weight(r, 0, 1), None())

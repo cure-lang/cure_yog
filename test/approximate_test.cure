@@ -1,0 +1,34 @@
+mod Yog.ApproximateTest
+  ###
+  Tests for `Yog.Approximate` (HyperLogLog and HyperANF).
+  ###
+
+  use Std.{Test, Map}
+  use Yog.{Graph, Generator, Approximate}
+
+  fn test_hll_empty_is_zero() -> Unit = Std.Test.assert_eq(hll_count(hll_new()), 0)
+
+  fn test_hll_single_element() -> Unit =
+    let h = hll_new() |> hll_add(42)
+    Std.Test.assert(hll_count(h) >= 1 and hll_count(h) <= 2)
+
+  fn test_hll_duplicate_idempotent() -> Unit =
+    let h1 = hll_new() |> hll_add(7)
+    let h2 = h1 |> hll_add(7) |> hll_add(7)
+    Std.Test.assert_eq(hll_count(h1), hll_count(h2))
+
+  fn test_hll_merge_union() -> Unit =
+    let a = hll_new() |> hll_add(1) |> hll_add(2) |> hll_add(3)
+    let b = hll_new() |> hll_add(4) |> hll_add(5) |> hll_add(6)
+    let m = hll_merge(a, b)
+    Std.Test.assert(hll_count(m) >= hll_count(a))
+
+  fn test_anf_zero_hops_is_one() -> Unit =
+    let counts = approx_reachable_within_k(path(4), 0)
+    Std.Test.assert_eq(Std.Map.get_or(counts, 0, 0), 1)
+
+  fn test_anf_grows_with_hops() -> Unit =
+    let g = path(5)
+    let c0 = approx_reachable_within_k(g, 0)
+    let c2 = approx_reachable_within_k(g, 2)
+    Std.Test.assert(Std.Map.get_or(c2, 2, 0) > Std.Map.get_or(c0, 2, 0))

@@ -1,0 +1,97 @@
+mod Yog.Functional
+  ###
+  Inductive graph decomposition in the style of Martin Erwig's Functional Graph
+  Library (FGL), mirroring `Yog.Functional` in `yog_ex`.
+
+  A graph is viewed inductively as a `Context` (a node together with its
+  incoming and outgoing edges to the rest of the graph) embedded on top of a
+  smaller graph:
+
+  - `match_node/2` — decompose a specific node's `Context` and the remaining graph.
+  - `match_any/1` — decompose an arbitrary node's `Context` and the remaining graph.
+  - `embed/2` — the inductive `&` constructor inserting a `Context` into a graph.
+  - `ufold/3` — unordered inductive fold over every `Context` of a graph.
+  - `grev/1` — inductive edge reversal via `ufold` + `embed`.
+  ###
+
+  use Std.{Map, List}
+  use Yog.Graph
+
+  ## A node's inductive context: incoming edges, node id, node data, outgoing edges.
+  rec Context
+    in_adj: List(Tuple(Int, Int))
+    node: Int
+    label: Int
+    out_adj: List(Tuple(Int, Int))
+
+  ## Decompose `g` at node `id`, returning `Some(%[context, remaining_graph])`
+  ## or `None()` if `id` is not in `g`.
+  @total true
+  fn match_node(g: Graph, id: Int) -> Option(Tuple(Context, Graph)) = match Std.Map.fetch(g.nodes, id)
+    None() ->
+      None()
+    Some(data) ->
+      let ctx: Context = Context{in_adj: Std.Map.entries(predecessors(g, id)), node: id, label: data, out_adj: Std.Map.entries(neighbors(g, id))}
+      Some(%[ctx, remove_node(g, id)])
+
+  ## Decompose `g` at an arbitrary node, or `None()` if `g` is empty.
+  @total true
+  fn match_any(g: Graph) -> Option(Tuple(Context, Graph)) = match node_ids(g)
+    []      -> None()
+    [v | _] -> match_node(g, v)
+
+  ## Embed `ctx` into `g` (the FGL `&` operator).
+  @total true
+  fn embed(ctx: Context, g: Graph) -> Graph =
+    let g1: Graph = add_node(g, ctx.node, ctx.label)
+    let g2: Graph = embed_out(ctx.out_adj, ctx.node, g1)
+    embed_in(ctx.in_adj, ctx.node, g2)
+
+  @total true
+  local fn embed_out(es: List(Tuple(Int, Int)), from: Int, g: Graph) -> Graph = match es
+    []         -> g
+    [e | rest] -> embed_out(rest, from, embed_out_one(e, from, g))
+
+  @total true
+  local fn embed_out_one(e: Tuple(Int, Int), from: Int, g: Graph) -> Graph = match e
+    %[to, w] ->
+      pickup
+        has_node(g, to) -> add_edge(g, from, to, w)
+        else            -> g
+
+  @total true
+  local fn embed_in(es: List(Tuple(Int, Int)), to: Int, g: Graph) -> Graph = match es
+    []         -> g
+    [e | rest] -> embed_in(rest, to, embed_in_one(e, to, g))
+
+  @total true
+  local fn embed_in_one(e: Tuple(Int, Int), to: Int, g: Graph) -> Graph = match e
+    %[from, w] ->
+      pickup
+        has_node(g, from) -> add_edge(g, from, to, w)
+        else              -> g
+
+  ## Unordered inductive fold over every context of `g`.
+  fn ufold(g: Graph, acc: Int, f: (Context, Int) -> Int) -> Int = match match_any(g)
+    None()     -> acc
+    Some(pair) -> ufold_step(pair, acc, f)
+
+  local fn ufold_step(pair: Tuple(Context, Graph), acc: Int, f: (Context, Int) -> Int) -> Int = match pair
+    %[ctx, rest] -> ufold(rest, f(ctx, acc), f)
+
+  ## Reverse every edge of a graph inductively by swapping `in_adj` and `out_adj`.
+  fn grev(g: Graph) -> Graph = grev_loop(g, blank_same(g))
+
+  @total true
+  local fn blank_same(g: Graph) -> Graph = match g.kind
+    Directed()   -> directed()
+    Undirected() -> undirected()
+
+  local fn grev_loop(rem: Graph, acc: Graph) -> Graph = match match_any(rem)
+    None()     -> acc
+    Some(pair) -> grev_step(pair, acc)
+
+  local fn grev_step(pair: Tuple(Context, Graph), acc: Graph) -> Graph = match pair
+    %[ctx, rest] ->
+      let rev_ctx: Context = Context{in_adj: ctx.out_adj, node: ctx.node, label: ctx.label, out_adj: ctx.in_adj}
+      embed(rev_ctx, grev_loop(rest, acc))
