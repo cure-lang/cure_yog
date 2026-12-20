@@ -66,11 +66,11 @@ mod Yog.DAG
   its predecessors of `dist[p] + weight(p, id)`. Nodes with no predecessors
   start at 0.
   ###
-  @total true
+  @reducible
   fn longest_path(g: Graph, order: List(Int)) -> Map(Int, Int) = sweep_longest(g, order, no_int_map())
 
   ## Sweep the topological order, computing the longest distance.
-  @total true
+  @reducible
   local fn sweep_longest(g: Graph, order: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match order
     []          -> acc
     [id | rest] -> sweep_longest(g, rest, Std.Map.put(acc, id, longest_from_preds(g, id, acc)))
@@ -95,7 +95,7 @@ mod Yog.DAG
     else  -> b
 
   ## An empty `Map(Int, Int)`.
-  @total true
+  @reducible
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
   # -- Shortest path ----------------------------------------------------------
@@ -106,11 +106,11 @@ mod Yog.DAG
   predecessors starts at 0; a node whose predecessors are all unreachable
   stays absent from the map.
   ###
-  @total true
+  @reducible
   fn shortest_path(g: Graph, order: List(Int)) -> Map(Int, Int) = sweep_shortest(g, order, no_int_map())
 
   ## Sweep the topological order, computing the shortest distance.
-  @total true
+  @reducible
   local fn sweep_shortest(g: Graph, order: List(Int), acc: Map(Int, Int)) -> Map(Int, Int) = match order
     [] ->
       acc

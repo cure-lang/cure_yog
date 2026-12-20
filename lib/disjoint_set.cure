@@ -14,15 +14,15 @@ mod Yog.DisjointSet
     parent: Map(Int, Int)
     rank: Map(Int, Int)
 
-  @total true
+  @reducible
   local fn no_int_map() -> Map(Int, Int) = Std.Map.new()
 
   ## An empty disjoint-set structure.
-  @total true
+  @reducible
   fn new_ds() -> DisjointSet = DisjointSet{parent: no_int_map(), rank: no_int_map()}
 
   ## Add `x` as a singleton set if not already present.
-  @total true
+  @reducible
   fn make_set(ds: DisjointSet, x: Int) -> DisjointSet = pickup
     Std.Map.has_key(ds.parent, x) ->
       ds
@@ -30,10 +30,10 @@ mod Yog.DisjointSet
       DisjointSet{parent: Std.Map.put(ds.parent, x, x), rank: Std.Map.put(ds.rank, x, 0)}
 
   ## Build a disjoint-set containing each element of `xs` as its own set.
-  @total true
+  @reducible
   fn from_elements(xs: List(Int)) -> DisjointSet = add_all(xs, new_ds())
 
-  @total true
+  @reducible
   local fn add_all(xs: List(Int), ds: DisjointSet) -> DisjointSet = match xs
     []         -> ds
     [x | rest] -> add_all(rest, make_set(ds, x))

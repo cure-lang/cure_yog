@@ -41,35 +41,34 @@ mod Yog.Functional
     [v | _] -> match_node(g, v)
 
   ## Embed `ctx` into `g` (the FGL `&` operator).
-  @total true
+  @reducible
   fn embed(ctx: Context, g: Graph) -> Graph =
     let g1: Graph = add_node(g, ctx.node, ctx.label)
     let g2: Graph = embed_out(ctx.out_adj, ctx.node, g1)
     embed_in(ctx.in_adj, ctx.node, g2)
 
-  @total true
+  @reducible
   local fn embed_out(es: List(Tuple(Int, Int)), from: Int, g: Graph) -> Graph = match es
     []         -> g
     [e | rest] -> embed_out(rest, from, embed_out_one(e, from, g))
 
-  @total true
-  local fn embed_out_one(e: Tuple(Int, Int), from: Int, g: Graph) -> Graph = match e
-    %[to, w] ->
-      pickup
-        has_node(g, to) -> add_edge(g, from, to, w)
-        else            -> g
+  @reducible
+  local fn choose_graph(flag: Bool, yes: Graph, no: Graph) -> Graph = pickup
+    flag -> yes
+    else -> no
 
-  @total true
+  @reducible
+  local fn embed_out_one(e: Tuple(Int, Int), from: Int, g: Graph) -> Graph = match e
+    %[to, w] -> choose_graph(has_node(g, to), add_edge(g, from, to, w), g)
+
+  @reducible
   local fn embed_in(es: List(Tuple(Int, Int)), to: Int, g: Graph) -> Graph = match es
     []         -> g
     [e | rest] -> embed_in(rest, to, embed_in_one(e, to, g))
 
-  @total true
+  @reducible
   local fn embed_in_one(e: Tuple(Int, Int), to: Int, g: Graph) -> Graph = match e
-    %[from, w] ->
-      pickup
-        has_node(g, from) -> add_edge(g, from, to, w)
-        else              -> g
+    %[from, w] -> choose_graph(has_node(g, from), add_edge(g, from, to, w), g)
 
   ## Unordered inductive fold over every context of `g`.
   ##

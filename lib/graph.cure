@@ -54,11 +54,11 @@ mod Yog.Graph
 
   # -- Construction -----------------------------------------------------------
   ## A new, empty, directed graph.
-  @total true
+  @reducible
   fn directed() -> Graph = blank(Directed())
 
   ## A new, empty, undirected graph.
-  @total true
+  @reducible
   fn undirected() -> Graph = blank(Undirected())
 
   ###
@@ -68,7 +68,7 @@ mod Yog.Graph
   annotation does not feed the solver. A wrapper with a declared return
   type does — this is the same shape `Std.Set.new/0` uses.
   ###
-  @total true
+  @reducible
   local fn no_nodes() -> Map(Int, Int) = Std.Map.new()
 
   ###
@@ -78,15 +78,15 @@ mod Yog.Graph
   `Adjacency` alias: the alias does not resolve for implicit-argument
   solving, so `Std.Map.new()` cannot be pinned through it.
   ###
-  @total true
+  @reducible
   local fn no_edges() -> Map(Int, Map(Int, Int)) = Std.Map.new()
 
   ## An empty graph of the given kind.
-  @total true
+  @reducible
   local fn blank(kind: Kind) -> Graph = Graph{kind: kind, nodes: no_nodes(), out_edges: no_edges(), in_edges: no_edges()}
 
   ## Add a node with the given data. Replaces any existing data for that id.
-  @total true
+  @reducible
   fn add_node(g: Graph, id: Int, data: Int) -> Graph = Graph{g | nodes: Std.Map.put(g.nodes, id, data)}
 
   ###
@@ -95,7 +95,7 @@ mod Yog.Graph
   For an undirected graph the reverse edge is added too, so `out_edges` and
   `in_edges` stay symmetric.
   ###
-  @total true
+  @reducible
   fn add_edge(g: Graph, from: Int, to: Int, w: Int) -> Graph = match g.kind
     Directed()   -> put_edge(g, from, to, w)
     Undirected() -> put_edge(put_edge(g, from, to, w), to, from, w)
@@ -108,22 +108,22 @@ mod Yog.Graph
   `Map(Int, Map(Int, Int))` directly does not type-check here: the solver
   unifies the put's value type with the key type and reports `E093`.
   ###
-  @total true
+  @reducible
   local fn put_edge(g: Graph, from: Int, to: Int, w: Int) -> Graph = Graph{g | out_edges: Std.Map.put(g.out_edges, from, with_nbr(g.out_edges, from, to, w)), in_edges: Std.Map.put(g.in_edges, to, with_nbr(g.in_edges, to, from, w))}
 
   ## The neighbor map for `id`, with `nbr => w` inserted.
-  @total true
+  @reducible
   local fn with_nbr(edges: Map(Int, Map(Int, Int)), id: Int, nbr: Int, w: Int) -> Map(Int, Int) = match Std.Map.fetch(edges, id)
     None()  -> Std.Map.put(Std.Map.new(), nbr, w)
     Some(m) -> Std.Map.put(m, nbr, w)
 
   # -- Queries ----------------------------------------------------------------
   ## The number of nodes.
-  @total true
+  @reducible
   fn node_count(g: Graph) -> Int = Std.Map.size(g.nodes)
 
   ## `true` when `id` is a node of `g`.
-  @total true
+  @reducible
   fn has_node(g: Graph, id: Int) -> Bool = Std.Map.has_key(g.nodes, id)
 
   ###
@@ -131,19 +131,19 @@ mod Yog.Graph
 
   An absent node has no neighbors — the empty map, not an error.
   ###
-  @total true
+  @reducible
   fn neighbors(g: Graph, id: Int) -> Map(Int, Int) = match Std.Map.fetch(g.out_edges, id)
     None()  -> Std.Map.new()
     Some(m) -> m
 
   ## The predecessors of `id` as a `Map(Int, Int)` of `{predecessor => weight}`.
-  @total true
+  @reducible
   fn predecessors(g: Graph, id: Int) -> Map(Int, Int) = match Std.Map.fetch(g.in_edges, id)
     None()  -> Std.Map.new()
     Some(m) -> m
 
   ## The weight of the edge `from -> to`, or `None()` when there is none.
-  @total true
+  @reducible
   fn edge_weight(g: Graph, from: Int, to: Int) -> Option(Int) = Std.Map.fetch(neighbors(g, from), to)
 
   ###
@@ -155,11 +155,11 @@ mod Yog.Graph
   de-duplicates; this spike does not, and the difference is documented
   here rather than hidden.
   ###
-  @total true
+  @reducible
   fn edge_count(g: Graph) -> Int = Std.List.foldl(Std.Map.values(g.out_edges), 0, fn(m, acc) -> acc + Std.Map.size(m))
 
   ## All node ids.
-  @total true
+  @reducible
   fn node_ids(g: Graph) -> List(Int) = Std.Map.keys(g.nodes)
 
   # -- Transpose --------------------------------------------------------------
@@ -169,7 +169,7 @@ mod Yog.Graph
   This is the payoff of the dual-map representation. `transpose` is the
   identity on an undirected graph, since its two maps are already equal.
   ###
-  @total true
+  @reducible
   fn transpose(g: Graph) -> Graph = Graph{g | out_edges: g.in_edges, in_edges: g.out_edges}
 
   # -- Mutation --------------------------------------------------------------
@@ -179,18 +179,18 @@ mod Yog.Graph
   For an undirected graph the reverse edge goes too, so the two maps stay
   symmetric. Removing an absent edge is a no-op, not an error.
   ###
-  @total true
+  @reducible
   fn remove_edge(g: Graph, from: Int, to: Int) -> Graph = match g.kind
     Directed()   -> drop_edge(g, from, to)
     Undirected() -> drop_edge(drop_edge(g, from, to), to, from)
 
   ## Drop one directed edge from both maps.
-  @total true
+  @reducible
   local fn drop_edge(g: Graph, from: Int, to: Int) -> Graph = Graph{g | out_edges: drop_nbr(g.out_edges, from, to), in_edges: drop_nbr(g.in_edges, to, from)}
 
   ## Remove `nbr` from the neighbor map of `id`, keeping the map present even
   ## when it becomes empty.
-  @total true
+  @reducible
   local fn drop_nbr(edges: Map(Int, Map(Int, Int)), id: Int, nbr: Int) -> Map(Int, Map(Int, Int)) = match Std.Map.fetch(edges, id)
     None()  -> edges
     Some(m) -> Std.Map.put(edges, id, Std.Map.remove(m, nbr))
@@ -202,7 +202,7 @@ mod Yog.Graph
   another node's adjacency — otherwise `out_edges` would keep pointing at a
   node that `nodes` no longer has.
   ###
-  @total true
+  @reducible
   fn remove_node(g: Graph, id: Int) -> Graph = Graph{g | nodes: Std.Map.remove(g.nodes, id), out_edges: prune_edges(g.out_edges, id), in_edges: prune_edges(g.in_edges, id)}
 
   ###
@@ -230,7 +230,7 @@ mod Yog.Graph
 
   # -- Transformation ---------------------------------------------------------
   ## Transform every node's data with `f`. Topology is unchanged.
-  @total true
+  @reducible
   fn map_nodes(g: Graph, f: (Int) -> Int) -> Graph = Graph{g | nodes: map_values(g.nodes, f)}
 
   ## Apply `f` to every node's data, rebuilding the map.
@@ -249,7 +249,7 @@ mod Yog.Graph
     %[id, d] -> Std.Map.put(nodes, id, f(d))
 
   ## Transform every edge weight with `f`. Topology is unchanged.
-  @total true
+  @reducible
   fn map_edges(g: Graph, f: (Int) -> Int) -> Graph = Graph{g | out_edges: map_adjacency(g.out_edges, f), in_edges: map_adjacency(g.in_edges, f)}
 
   ## Apply `f` to every weight in an adjacency map.
@@ -274,7 +274,7 @@ mod Yog.Graph
   line: the single-line `let ... in` form makes `cure fmt` fail its
   round-trip verification with `:ast_mismatch`.
   ###
-  @total true
+  @reducible
   fn filter_nodes(g: Graph, pred: (Int) -> Bool) -> Graph =
     let kept = keep_nodes(g.nodes, pred)
     Graph{g | nodes: kept, out_edges: keep_adjacency(g.out_edges, kept), in_edges: keep_adjacency(g.in_edges, kept)}
@@ -340,7 +340,7 @@ mod Yog.Graph
         else                       -> Std.Map.remove(m, nbr)
 
   ## The induced subgraph on the given node ids.
-  @total true
+  @reducible
   fn subgraph(g: Graph, ids: List(Int)) -> Graph = filter_nodes(g, fn(id) -> in_list(ids, id))
 
   ###

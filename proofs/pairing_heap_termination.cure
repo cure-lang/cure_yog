@@ -1,0 +1,33 @@
+mod Yog.Proofs.PairingHeapTermination
+  ## Kernel-checked well-founded termination proof for draining a pairing heap.
+  ##
+  ## `Yog.PairingHeap.drain_from` recurses on `merge_pairs(children)`, which is
+  ## not a syntactic subterm of `Node(k, v, children)` and therefore cannot be
+  ## certified by structural size-change termination alone.
+  ##
+  ## Here we prove that `merge_pairs(children)` strictly decreases `size_nat`
+  ## (`pop_decreases_size`), and use `Std.Proof.WellFounded.measure_wf_rec` to
+  ## construct a 100% `@total true` certified drain (`drain_certified`) whose
+  ## termination is checked by Cure's dependent kernel.
+
+  use Std.{List, Nat, Equivalent}
+  use Std.Proof.Math
+  use Std.Proof.WellFounded
+  use Yog.PairingHeap
+  use Yog.Proofs.PairingHeapModel
+  use Yog.Proofs.PairingHeap
+
+  ## Popping any non-empty pairing heap strictly decreases `size_nat`.
+  @total true
+  fn pop_decreases_size(k: Int, v: Int, cs: List(Heap)) -> IsLessThan(size_nat(merge_pairs(cs)), size_nat(Node(k, v, cs))) = transport_lt_left(sym(size_nat_merge_pairs(cs)), n_lt_succ(size_children_nat(cs)))
+
+  ## Step function for well-founded heap draining.
+  @total true
+  local fn drain_step(h: Heap, recurse: (y: Heap) -> (IsLessThan(size_nat(y), size_nat(h))) -> List(Tuple(Int, Int))) -> List(Tuple(Int, Int)) = match h
+    Empty()        -> []
+    Node(k, v, cs) -> [%[k, v] | recurse(merge_pairs(cs), pop_decreases_size(k, v, cs))]
+
+  ## Kernel-certified `@total true` pairing-heap drain via well-founded recursion
+  ## over `size_nat`.
+  @total true
+  fn drain_certified(h: Heap) -> List(Tuple(Int, Int)) = measure_wf_rec(size_nat, drain_step, h)

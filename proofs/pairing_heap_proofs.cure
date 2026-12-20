@@ -1,0 +1,118 @@
+proof Yog.Proofs.PairingHeap
+  ## Kernel-checked monoid, boundary, size-conservation, and well-founded
+  ## termination laws for `Yog.PairingHeap`.
+  use Std.{List, Nat, Bool, Option, Equivalent, Proof}
+  use Std.Proof.Math
+  use Yog.PairingHeap
+  use Yog.Proofs.PairingHeapModel
+
+  # -- Monoid identity laws ---------------------------------------------------
+  ## `empty()` is a left identity for `merge`.
+  fn merge_empty_left(h: Heap) -> Equivalent(Heap, merge(empty(), h), h) = reflexive(h)
+
+  ## `empty()` is a right identity for `merge`.
+  fn merge_empty_right(h: Heap) -> Equivalent(Heap, merge(h, empty()), h) = match h
+    Empty()        -> reflexive(Empty())
+    Node(k, v, cs) -> reflexive(Node(k, v, cs))
+
+  # -- Emptiness, peek, and pop boundary laws ---------------------------------
+  ## `empty()` is empty.
+  fn is_empty_empty() -> Equivalent(Bool, is_empty(empty()), True()) = reflexive(True())
+
+  ## `choose_heap` of two `Node`s is never empty.
+  fn choose_nodes_non_empty(flag: Bool, ka: Int, va: Int, ca: List(Heap), kb: Int, vb: Int, cb: List(Heap)) -> Equivalent(Bool, is_empty(choose_heap(flag, Node(ka, va, ca), Node(kb, vb, cb))), False()) = match flag
+    True()  -> reflexive(False())
+    False() -> reflexive(False())
+
+  ## Pushing onto any heap produces a non-empty heap.
+  fn push_non_empty(h: Heap, k: Int, v: Int) -> Equivalent(Bool, is_empty(push(h, k, v)), False()) = match h
+    Empty() ->
+      reflexive(False())
+    Node(kh, vh, ch) ->
+      choose_nodes_non_empty(kh <= k, kh, vh, [Node(k, v, []) | ch], k, v, [Node(kh, vh, ch)])
+
+  ## Peeking at the empty heap returns `None()`.
+  fn peek_empty() -> Equivalent(Bool, is_peek_none(empty()), True()) = reflexive(True())
+
+  ## Peeking at a singleton heap returns its inserted key and value.
+  fn peek_singleton_key(k: Int, v: Int, d: Int) -> Equivalent(Int, peek_key_or(push(empty(), k, v), d), k) = reflexive(k)
+
+  fn peek_singleton_value(k: Int, v: Int, d: Int) -> Equivalent(Int, peek_value_or(push(empty(), k, v), d), v) = reflexive(v)
+
+  ## Popping the empty heap returns `None()`.
+  fn pop_empty() -> Equivalent(Bool, is_pop_none(empty()), True()) = reflexive(True())
+
+  ## Popping a singleton heap leaves the empty heap.
+  fn pop_singleton_rest(k: Int, v: Int, d: Heap) -> Equivalent(Heap, pop_rest_or(push(empty(), k, v), d), empty()) = reflexive(Empty())
+
+  ## Base laws for the two-pass pairing pass `merge_pairs`.
+  fn merge_pairs_empty() -> Equivalent(Heap, merge_pairs(no_heaps()), empty()) = reflexive(Empty())
+
+  fn merge_pairs_singleton(h: Heap) -> Equivalent(Heap, merge_pairs([h]), h) = reflexive(h)
+
+  fn merge_pairs_pair(a: Heap, b: Heap) -> Equivalent(Heap, merge_pairs([a, b]), merge(a, b)) = merge_empty_right(merge(a, b))
+
+  # -- Size conservation & well-founded termination of `pop` / `drain_from` ---
+  ## The empty heap has size zero.
+  fn size_nat_empty() -> Equivalent(Nat, size_nat(empty()), Z()) = reflexive(Z())
+
+  ## Helper: both branches of `merge` on two non-empty heaps preserve total size.
+  fn size_nat_choose(flag: Bool, ka: Int, va: Int, ca: List(Heap), kb: Int, vb: Int, cb: List(Heap)) -> Equivalent(Nat, size_nat(choose_heap(flag, Node(ka, va, [Node(kb, vb, cb) | ca]), Node(kb, vb, [Node(ka, va, ca) | cb]))), S(plus(size_children_nat(ca), S(size_children_nat(cb))))) = match flag
+    True() ->
+      proof chain
+        S(plus(S(size_children_nat(cb)), size_children_nat(ca))) == S(plus(size_children_nat(ca), S(size_children_nat(cb))))
+        because
+          rewrite using plus_comm(S(size_children_nat(cb)), size_children_nat(ca))
+          simplify
+    False() ->
+      proof chain
+        S(plus(S(size_children_nat(ca)), size_children_nat(cb))) == S(S(plus(size_children_nat(ca), size_children_nat(cb))))
+        because simplify
+
+        _ == S(plus(size_children_nat(ca), S(size_children_nat(cb))))
+        because
+          rewrite backwards using plus_succ_right(size_children_nat(ca), size_children_nat(cb))
+          simplify
+
+  ## `merge` conserves the total number of elements: `size(merge(a, b)) = size(a) + size(b)`.
+  fn size_nat_merge(a: Heap, b: Heap) -> Equivalent(Nat, size_nat(merge(a, b)), plus(size_nat(a), size_nat(b))) = match a
+    Empty() ->
+      reflexive(size_nat(b))
+    Node(ka, va, ca) ->
+      match b
+        Empty()          -> sym(plus_zero_right(S(size_children_nat(ca))))
+        Node(kb, vb, cb) -> size_nat_choose(ka <= kb, ka, va, ca, kb, vb, cb)
+
+  ## `push` increases heap size by exactly one: `size(push(h, k, v)) = S(size(h))`.
+  fn size_nat_push(h: Heap, k: Int, v: Int) -> Equivalent(Nat, size_nat(push(h, k, v)), S(size_nat(h))) = proof chain
+    size_nat(merge(h, Node(k, v, []))) == plus(size_nat(h), S(Z()))
+    because size_nat_merge(h, Node(k, v, []))
+
+    _ == S(plus(size_nat(h), Z()))
+    because plus_succ_right(size_nat(h), Z())
+
+    _ == S(size_nat(h))
+    because
+      rewrite using plus_zero_right(size_nat(h))
+      simplify
+
+  ## `merge_pairs` conserves the exact sum of its children's sizes.
+  fn size_nat_merge_pairs(cs: List(Heap)) -> Equivalent(Nat, size_nat(merge_pairs(cs)), size_children_nat(cs))
+    | [] -> reflexive(Z())
+    | [single] -> sym(plus_zero_right(size_nat(single)))
+    | [first, second | rest] -> proof chain
+      size_nat(merge(merge(first, second), merge_pairs(rest))) == plus(size_nat(merge(first, second)), size_nat(merge_pairs(rest)))
+      because size_nat_merge(merge(first, second), merge_pairs(rest))
+
+      _ == plus(plus(size_nat(first), size_nat(second)), size_nat(merge_pairs(rest)))
+      because
+        rewrite using size_nat_merge(first, second)
+        simplify
+
+      _ == plus(plus(size_nat(first), size_nat(second)), size_children_nat(rest))
+      because
+        rewrite using size_nat_merge_pairs(rest)
+        simplify
+
+      _ == plus(size_nat(first), plus(size_nat(second), size_children_nat(rest)))
+      because plus_assoc(size_nat(first), size_nat(second), size_children_nat(rest))

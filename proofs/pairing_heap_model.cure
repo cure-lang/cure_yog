@@ -1,0 +1,60 @@
+mod Yog.Proofs.PairingHeapModel
+  ## Structural `Nat` size measure and order transport helpers for proving
+  ## size conservation and well-founded termination of `Yog.PairingHeap`.
+
+  use Std.{List, Nat, Equivalent}
+  use Std.Proof.Math
+  use Yog.PairingHeap
+
+  ## `@reducible` projections over `peek` and `pop` results.
+  @reducible
+  fn peek_key_or(h: Heap, default: Int) -> Int = match peek(h)
+    None()        -> default
+    Some(%[k, _]) -> k
+
+  @reducible
+  fn peek_value_or(h: Heap, default: Int) -> Int = match peek(h)
+    None()        -> default
+    Some(%[_, v]) -> v
+
+  @reducible
+  fn pop_rest_or(h: Heap, default: Heap) -> Heap = match pop(h)
+    None()             -> default
+    Some(%[_, _, rem]) -> rem
+
+  @reducible
+  fn is_peek_none(h: Heap) -> Bool = match peek(h)
+    None()  -> true
+    Some(_) -> false
+
+  @reducible
+  fn is_pop_none(h: Heap) -> Bool = match pop(h)
+    None()  -> true
+    Some(_) -> false
+
+  ## Typed empty heap list (pins `Std.List#Nil`'s element type in proof types).
+  @reducible
+  fn no_heaps() -> List(Heap) = []
+
+  ## Inductive `Nat` size of a pairing heap (erased / proof-only measure).
+  @reducible
+  fn size_nat(h: Heap) -> Nat = match h
+    Empty()        -> Z()
+    Node(_, _, cs) -> S(size_children_nat(cs))
+
+  ## Inductive `Nat` sum of sizes across a child list.
+  @reducible
+  fn size_children_nat(cs: List(Heap)) -> Nat = match cs
+    []         -> Z()
+    [c | rest] -> plus(size_nat(c), size_children_nat(rest))
+
+  ## Every `Nat` is strictly less than its successor: `n < S(n)`.
+  @total true
+  fn n_lt_succ(n: Nat) -> IsLessThan(n, S(n)) = match n
+    Z()  -> ZeroIsLessThanSuccessor()
+    S(k) -> SuccessorsAreLessThan(n_lt_succ(k))
+
+  ## Transport the left endpoint of `IsLessThan` along propositional equality.
+  @total true
+  fn transport_lt_left({x: Nat}, {y: Nat}, {z: Nat}, eq: Equivalent(Nat, x, y), h: IsLessThan(x, z)) -> IsLessThan(y, z) = match eq
+    reflexive() -> h

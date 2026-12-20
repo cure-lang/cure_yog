@@ -1,0 +1,43 @@
+mod Yog.Proofs.GraphModel
+  ## `@reducible` record field projections for `Yog.Graph` and `Yog.Multi`,
+  ## used in proof signatures where Cure's grammar does not allow `.field`
+  ## directly on a function-call expression.
+
+  use Std.{Map, List}
+  use Yog.{Graph, Multi, Functional}
+
+  @reducible
+  fn no_ints() -> List(Int) = []
+
+  @reducible
+  fn empty_int_map() -> Map(Int, Int) = Std.Map.new()
+
+  @reducible
+  fn isolated_ctx(id: Int, data: Int) -> Context = Context{in_adj: [], node: id, label: data, out_adj: []}
+
+  @reducible
+  fn graph_kind(g: Graph) -> Kind = g.kind
+
+  @reducible
+  fn graph_nodes(g: Graph) -> Map(Int, Int) = g.nodes
+
+  @reducible
+  fn graph_out_edges(g: Graph) -> Map(Int, Map(Int, Int)) = g.out_edges
+
+  @reducible
+  fn graph_in_edges(g: Graph) -> Map(Int, Map(Int, Int)) = g.in_edges
+
+  @reducible
+  fn mk_directed(n: Map(Int, Int), o: Map(Int, Map(Int, Int)), i: Map(Int, Map(Int, Int))) -> Graph = Graph{kind: Directed(), nodes: n, out_edges: o, in_edges: i}
+
+  @reducible
+  fn multi_kind(mg: MultiGraph) -> Kind = mg.kind
+
+  @reducible
+  fn multi_nodes(mg: MultiGraph) -> Map(Int, Int) = mg.nodes
+
+  @reducible
+  fn multi_edge_map(mg: MultiGraph) -> Map(Int, MultiEdge) = mg.edge_map
+
+  @reducible
+  fn multi_next_edge_id(mg: MultiGraph) -> Int = mg.next_edge_id

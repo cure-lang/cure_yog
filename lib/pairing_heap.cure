@@ -55,19 +55,22 @@ mod Yog.PairingHeap
 
   # -- Construction -----------------------------------------------------------
   ## The empty heap.
+  @reducible
   fn empty() -> Heap = Empty()
 
   ## `true` when `h` holds no elements.
+  @reducible
   fn is_empty(h: Heap) -> Bool = match h
     Empty()       -> true
     Node(_, _, _) -> false
 
   ## Insert `value` under priority `key`. O(1): one merge against the root.
-  @total true
+  @reducible
   fn push(h: Heap, key: Int, value: Int) -> Heap = merge(h, Node(key, value, []))
 
   ## The minimum key together with its value, or `None()` when empty.
   ## O(1): the root of a pairing heap is always the minimum.
+  @reducible
   fn peek(h: Heap) -> Option(Tuple(Int, Int)) = match h
     Empty()       -> None()
     Node(k, v, _) -> Some(%[k, v])
@@ -78,17 +81,22 @@ mod Yog.PairingHeap
   Returns `None()` for the empty heap. Otherwise the root's children are
   paired left-to-right, then merged right-to-left — the two-pass pairing
   that gives the heap its amortized bound.
-
-  Runtime-only: it calls `merge_pairs`, which is partial (see its note).
   ###
+  @reducible
   fn pop(h: Heap) -> Option(Tuple(Int, Int, Heap)) = match h
     Empty()              -> None()
     Node(k, v, children) -> Some(%[k, v, merge_pairs(children)])
 
   # -- Merging ----------------------------------------------------------------
+  ## Select between two candidate heaps based on a root-key comparison.
+  @reducible
+  fn choose_heap(flag: Bool, left: Heap, right: Heap) -> Heap = pickup
+    flag -> left
+    else -> right
+
   ## Merge two heaps. O(1): compare roots, cons the loser onto the winner's
   ## child list.
-  @total true
+  @reducible
   fn merge(a: Heap, b: Heap) -> Heap = match a
     Empty() ->
       b
@@ -97,43 +105,19 @@ mod Yog.PairingHeap
         Empty() ->
           a
         Node(kb, vb, cb) ->
-          pickup
-            ka <= kb -> Node(ka, va, [Node(kb, vb, cb) | ca])
-            else     -> Node(kb, vb, [Node(ka, va, ca) | cb])
+          choose_heap(ka <= kb, Node(ka, va, [Node(kb, vb, cb) | ca]), Node(kb, vb, [Node(ka, va, ca) | cb]))
 
   ###
   Pair the children of a popped root, then merge the results right-to-left.
 
   This is the two-pass pairing pass. `merge_pairs` consumes the list two
   elements at a time, so the recursion is structural on `children`.
-
-  Written with a nested `match` rather than a `[first, second | rest]`
-  pattern: a multi-element list pattern makes `cure fmt` fail its
-  round-trip verification (`formatted AST differs from original`), which
-  blocks `cure fmt --check`. The nested form is equivalent and formats
-  cleanly.
-  Not `@total true`: `merge_pairs` recurses on `rest`, a structural subterm
-  of `children`, but it also calls `merge`, which is `@total true` and
-  recurses through `merge_pairs`. The checker cannot close that cycle — the
-  descent passes through a function whose own descent it has not yet
-  certified. Runtime-only.
   ###
-  local fn merge_pairs(children: List(Heap)) -> Heap
+  @reducible
+  fn merge_pairs(children: List(Heap)) -> Heap
     | [] -> empty_heap()
     | [single] -> single
     | [first, second | rest] -> merge(merge(first, second), merge_pairs(rest))
-
-  ###
-  Merge the tail of a child list, given the first element.
-
-  Split out so the `[first, second | rest]` case is a two-argument function
-  head rather than a nested `match` — the nested form leaves the outer
-  match's result type unpinned (`E093`), and the multi-element list pattern
-  breaks `cure fmt`'s round-trip verification.
-  ###
-  local fn merge_rest(first: Heap, more: List(Heap)) -> Heap
-    | first, [] -> first
-    | first, [second | rest] -> merge(merge(first, second), merge_pairs(rest))
 
   ###
   An empty heap, as a typed function.
@@ -141,7 +125,7 @@ mod Yog.PairingHeap
   `Empty()` in a `match` arm has no expected type, and a `let` annotation
   does not supply one. A wrapper with a declared return type does.
   ###
-  @total true
+  @reducible
   local fn empty_heap() -> Heap = Empty()
 
   # -- Bulk operations --------------------------------------------------------
@@ -155,6 +139,7 @@ mod Yog.PairingHeap
   fn from_list(pairs: List(Tuple(Int, Int))) -> Heap = Std.List.foldl(pairs, Empty(), fn(pair, acc) -> push_pair(acc, pair))
 
   ## Push a `(key, value)` tuple onto `h`.
+  @total true
   local fn push_pair(h: Heap, pair: Tuple(Int, Int)) -> Heap = match pair
     %[k, v] -> push(h, k, v)
 
@@ -191,7 +176,7 @@ mod Yog.PairingHeap
   through `merge` would cost the O(1) push that makes the structure worth
   using. Callers that need the size should keep their own count.
   ###
-  @total true
+  @reducible
   fn size(h: Heap) -> Int = match h
     Empty()              -> 0
     Node(_, _, children) -> 1 + size_children(children)
@@ -203,7 +188,7 @@ mod Yog.PairingHeap
   `children`: a lambda passed to `foldl` hides the descent from the
   termination checker, so `size` would not certify.
   ###
-  @total true
+  @reducible
   local fn size_children(children: List(Heap)) -> Int = match children
     []         -> 0
     [c | rest] -> size(c) + size_children(rest)

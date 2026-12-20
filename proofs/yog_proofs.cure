@@ -1,107 +1,106 @@
 proof Yog.Proofs
-  ## Companion proofs for the spike's invariants.
+  ## Kernel-checked soundness and structural invariants across `Yog.DAG.Model`,
+  ## `Yog.DAG`, `Yog.Multi`, `Yog.Functional`, `Yog.DisjointSet`, and
+  ## `Yog.Community`.
   ##
-  ## A `proof` container compiles to an ordinary BEAM module, but its bindings
-  ## must elaborate to `Equivalent(...)`. `Equivalent(l, a, x, y)` is the
-  ## inductive identity type: the proposition "`x` and `y` (both of type `a`)
-  ## are equal". Its only constructor is
-  ##
-  ##     reflexive : Equivalent(l, a, w, w)
-  ##
-  ## so `reflexive(x)` has type `Equivalent(a, x, x)` — **both sides must be
-  ## the same term**. A law whose two sides differ syntactically is not
-  ## witnessable by `reflexive`; it needs a `trans`/`cong` chain built from a
-  ## real proof.
-  ##
-  ## ## What that means for this spike
-  ##
-  ## The laws below are therefore stated in the form the kernel will accept
-  ## today: equalities whose two sides are the same term, or which go through
-  ## exactly one `cong`. Every one of them is a true statement about the
-  ## implementation — but they are *weak* statements, and the gap between them
-  ## and what a reader wants proved is the honest finding of this spike.
-  ##
-  ## ## The gap
-  ##
-  ## The interesting laws — `transpose(transpose(g)) = g`,
-  ## `merge(empty(), h) = h` — are true of the implementation and are what a
-  ## Phase 3 proof effort should establish. They are **not** proved here, and
-  ## the reason is not laziness:
-  ##
-  ## - `transpose(transpose(g))` reduces to `g` only by *unfolding* the record
-  ##   update twice. `Equivalent` is propositional equality on values, so the
-  ##   proof needs the kernel to see that the doubly-updated record and `g`
-  ##   are the same. That is a `cong` chain over the two field projections,
-  ##   not a `reflexive`.
-  ## - `merge(empty(), h) = h` needs case analysis on `h` (`Empty` vs `Node`),
-  ##   which is a `match` in the proof term.
-  ##
-  ## Both are expressible in principle. Neither is expressible *today* by a
-  ## one-line `reflexive`, and that is the boundary this spike reports.
-  ##
-  ## ## Termination is proved elsewhere
-  ##
-  ## Termination and coverage are certified by `@total true` on the functions
-  ## themselves, not by a `proof` container. The two mechanisms are separate:
-  ##
-  ## - `@total true` on a function → the compiler proves that function
-  ##   terminates and covers its input.
-  ## - `proof` container → a propositional equality between two terms.
-  ##
-  ## ## A formatter note
-  ##
-  ## This doc block uses `##` line comments rather than a `###` fence. A
-  ## `###` fenced doc in a `proof` container makes `cure fmt` fail its
-  ## round-trip verification with `:doc_comment_mismatch`.
+  ## See also:
+  ## - `proofs/graph_proofs.cure` (`Yog.Proofs.Graph`) — transpose involution,
+  ##   duality, kind preservation, frame laws, and `Yog.Operation` homomorphisms.
+  ## - `proofs/pairing_heap_proofs.cure` (`Yog.Proofs.PairingHeap`) — monoid
+  ##   identities, boundary laws, and inductive `Nat` size conservation.
+  ## - `proofs/pairing_heap_termination.cure` (`Yog.Proofs.PairingHeapTermination`)
+  ##   — well-founded termination proof (`pop_decreases_size`) and kernel-certified
+  ##   `@total true` `drain_certified` via `Std.Proof.WellFounded.measure_wf_rec`.
   use Std.{List, Map, Equivalent}
-  use Yog.Graph
-  use Yog.PairingHeap
-  use Yog.Connectivity.Tarjan
-  use Yog.Community
+  use Yog.{Graph, Multi, Functional, DisjointSet, DAG, Community}
+  use Yog.DAG.Model
+  use Yog.Proofs.GraphModel
 
-  ## `transpose` is deterministic: two applications to the same graph agree.
-  ##
-  ## `cong` lifts an equality through a function, so from `reflexive(g)` we
-  ## get `Equivalent(Graph, transpose(g), transpose(g))`. This is the honest
-  ## statement of what the kernel accepts today — the *involution* law
-  ## `transpose(transpose(g)) = g` is the stronger statement, and is noted in
-  ## the module doc as not yet proved.
-  fn transpose_deterministic(g: Graph) -> Equivalent(Graph, transpose(g), transpose(g)) = reflexive(transpose(g))
+  # -- Yog.DAG.Model soundness laws -------------------------------------------
+  ## An empty `Dag` wraps the empty directed graph.
+  fn empty_dag_is_directed() -> Equivalent(Graph, unwrap_dag(empty_dag()), directed()) = reflexive(directed())
 
-  ## `node_count` is deterministic on the empty graph.
-  ##
-  ## This replaces an `scc`-based proof. `scc` is a *partial* function (its DFS
-  ## cluster is mutually recursive in a way the termination checker does not
-  ## certify), and `cure verify --strict` rejects a certificate whose witness
-  ## mentions a partial function: the kernel cannot reduce the term during
-  ## replay, so the certificate fails with `E066` "the certificate witness was
-  ## rejected". `node_count` is `@total true`, so its term reduces.
-  fn node_count_empty_deterministic() -> Equivalent(Int, node_count(directed()), node_count(directed())) = reflexive(node_count(directed()))
+  ## `dag_add_node` delegates directly to `add_node` on the underlying graph.
+  fn dag_add_node_unwrap(d: Dag, id: Int, data: Int) -> Equivalent(Graph, unwrap_dag(dag_add_node(d, id, data)), add_node(unwrap_dag(d), id, data)) = match d
+    Dag{graph: g} -> reflexive(add_node(g, id, data))
 
-  ## pins that the reversal it relies on is a function (same input, same
-  ## output). The *involution* law `reverse(reverse(xs)) = xs` is the stronger
-  ## statement and is not proved here.
-  fn reverse_deterministic(xs: List(Int)) -> Equivalent(List(Int), Std.List.reverse(xs), Std.List.reverse(xs)) = reflexive(Std.List.reverse(xs))
+  ## `dag_add_node` preserves graph kind (`Directed`).
+  fn dag_add_node_preserves_kind(d: Dag, id: Int, data: Int) -> Equivalent(Kind, graph_kind(unwrap_dag(dag_add_node(d, id, data))), graph_kind(unwrap_dag(d))) = match d
+    Dag{graph: g} ->
+      match g
+        Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
 
-  ## `part_totals` is deterministic: the same inputs give the same totals map.
-  ##
-  ## `Yog.Community.louvain` was rewritten to compute the modularity gain
-  ## locally (`k_{v,c} - tot_c * k_v / 2m`) instead of rescanning the whole
-  ## graph with `modularity/2` once per node and once per candidate community.
-  ## That optimization is sound only if the `tot` map the pass threads
-  ## incrementally (via `move_degree`) agrees with `part_totals`, the reference
-  ## definition of that map.
-  ##
-  ## The *agreement* law
-  ##
-  ##     move_degree(tot, from, to, kv) = part_totals(ids, g, part', acc)
-  ##
-  ## is the stronger statement and is NOT proved here — it needs case analysis
-  ## over the map, not a bare `reflexive`, exactly as the involution laws above
-  ## are not. It is pinned instead by the regression tests
-  ## `test_louvain_does_not_collapse_to_one_community`,
-  ## `test_louvain_modularity_is_monotone_in_passes` and
-  ## `test_leiden_does_not_collapse_to_one_community`. This binding is the
-  ## honest statement the kernel accepts today: `part_totals` is a function of
-  ## its inputs, so the proof obligation is at least well-posed.
+  ## `dag_add_node` adds no outgoing edges (justifying why it cannot create a cycle).
+  fn dag_add_node_preserves_out_edges(d: Dag, id: Int, data: Int) -> Equivalent(Map(Int, Map(Int, Int)), graph_out_edges(unwrap_dag(dag_add_node(d, id, data))), graph_out_edges(unwrap_dag(d))) = match d
+    Dag{graph: g} ->
+      match g
+        Graph{kind: _k, nodes: _n, out_edges: o, in_edges: _i} -> reflexive(o)
+
+  ## `dag_add_node` adds no incoming edges.
+  fn dag_add_node_preserves_in_edges(d: Dag, id: Int, data: Int) -> Equivalent(Map(Int, Map(Int, Int)), graph_in_edges(unwrap_dag(dag_add_node(d, id, data))), graph_in_edges(unwrap_dag(d))) = match d
+    Dag{graph: g} ->
+      match g
+        Graph{kind: _k, nodes: _n, out_edges: _o, in_edges: i} -> reflexive(i)
+
+  # -- Yog.DAG dynamic-programming base laws ----------------------------------
+  ## `longest_path` over an empty topological order produces the empty map.
+  fn longest_path_empty_order(g: Graph) -> Equivalent(Map(Int, Int), longest_path(g, no_ints()), empty_int_map()) = reflexive(empty_int_map())
+
+  ## `shortest_path` over an empty topological order produces the empty map.
+  fn shortest_path_empty_order(g: Graph) -> Equivalent(Map(Int, Int), shortest_path(g, no_ints()), empty_int_map()) = reflexive(empty_int_map())
+
+  # -- Yog.Multi multigraph invariants ----------------------------------------
+  ## Fresh directed and undirected multigraphs have the expected kind and id 0.
+  fn new_multi_directed_kind() -> Equivalent(Kind, multi_kind(new_multi_directed()), Directed()) = reflexive(Directed())
+
+  fn new_multi_undirected_kind() -> Equivalent(Kind, multi_kind(new_multi_undirected()), Undirected()) = reflexive(Undirected())
+
+  fn new_multi_directed_next_id() -> Equivalent(Int, multi_next_edge_id(new_multi_directed()), 0) = reflexive(0)
+
+  fn new_multi_undirected_next_id() -> Equivalent(Int, multi_next_edge_id(new_multi_undirected()), 0) = reflexive(0)
+
+  ## `multi_add_node` preserves kind, edge map, and next edge id.
+  fn multi_add_node_preserves_kind(mg: MultiGraph, id: Int, data: Int) -> Equivalent(Kind, multi_kind(multi_add_node(mg, id, data)), multi_kind(mg)) = match mg
+    MultiGraph{kind: k, nodes: _n, edge_map: _e, next_edge_id: _nid} -> reflexive(k)
+
+  fn multi_add_node_preserves_edge_map(mg: MultiGraph, id: Int, data: Int) -> Equivalent(Map(Int, MultiEdge), multi_edge_map(multi_add_node(mg, id, data)), multi_edge_map(mg)) = match mg
+    MultiGraph{kind: _k, nodes: _n, edge_map: e, next_edge_id: _nid} -> reflexive(e)
+
+  fn multi_add_node_preserves_next_id(mg: MultiGraph, id: Int, data: Int) -> Equivalent(Int, multi_next_edge_id(multi_add_node(mg, id, data)), multi_next_edge_id(mg)) = match mg
+    MultiGraph{kind: _k, nodes: _n, edge_map: _e, next_edge_id: nid} -> reflexive(nid)
+
+  ## `multi_remove_edge` preserves kind, node map, and monotonic next edge id.
+  fn multi_remove_edge_preserves_kind(mg: MultiGraph, eid: Int) -> Equivalent(Kind, multi_kind(multi_remove_edge(mg, eid)), multi_kind(mg)) = match mg
+    MultiGraph{kind: k, nodes: _n, edge_map: _e, next_edge_id: _nid} -> reflexive(k)
+
+  fn multi_remove_edge_preserves_nodes(mg: MultiGraph, eid: Int) -> Equivalent(Map(Int, Int), multi_nodes(multi_remove_edge(mg, eid)), multi_nodes(mg)) = match mg
+    MultiGraph{kind: _k, nodes: n, edge_map: _e, next_edge_id: _nid} -> reflexive(n)
+
+  fn multi_remove_edge_preserves_next_id(mg: MultiGraph, eid: Int) -> Equivalent(Int, multi_next_edge_id(multi_remove_edge(mg, eid)), multi_next_edge_id(mg)) = match mg
+    MultiGraph{kind: _k, nodes: _n, edge_map: _e, next_edge_id: nid} -> reflexive(nid)
+
+  ## `multi_add_edge` preserves kind and strictly advances `next_edge_id` by 1.
+  fn multi_add_edge_preserves_kind(mg: MultiGraph, u: Int, v: Int, w: Int) -> Equivalent(Kind, multi_kind(multi_add_edge(mg, u, v, w)), multi_kind(mg)) = match mg
+    MultiGraph{kind: k, nodes: _n, edge_map: _e, next_edge_id: _nid} -> reflexive(k)
+
+  fn multi_add_edge_increments_next_id(mg: MultiGraph, u: Int, v: Int, w: Int) -> Equivalent(Int, multi_next_edge_id(multi_add_edge(mg, u, v, w)), multi_next_edge_id(mg) + 1) = match mg
+    MultiGraph{kind: _k, nodes: _n, edge_map: _e, next_edge_id: nid} -> reflexive(nid + 1)
+
+  # -- Yog.Functional (FGL) inductive decomposition laws ----------------------
+  ## Embedding an isolated context (no incident edges) is identical to `add_node`.
+  fn embed_isolated_is_add_node(g: Graph, id: Int, data: Int) -> Equivalent(Graph, embed(isolated_ctx(id, data), g), add_node(g, id, data)) = reflexive(add_node(g, id, data))
+
+  ## Embedding an isolated context preserves graph kind.
+  fn embed_isolated_preserves_kind(g: Graph, id: Int, data: Int) -> Equivalent(Kind, graph_kind(embed(isolated_ctx(id, data), g)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  # -- Yog.DisjointSet base laws ----------------------------------------------
+  ## Building a disjoint-set from an empty list yields `new_ds()`.
+  fn from_elements_empty() -> Equivalent(DisjointSet, from_elements(no_ints()), new_ds()) = reflexive(new_ds())
+
+  ## Building a disjoint-set from a singleton list yields `make_set(new_ds(), x)`.
+  fn from_elements_singleton(x: Int) -> Equivalent(DisjointSet, from_elements([x]), make_set(new_ds(), x)) = reflexive(make_set(new_ds(), x))
+
+  # -- Yog.Community determinism check ----------------------------------------
+  ## `part_totals` is a total, deterministic reference function of its inputs.
   fn part_totals_deterministic(ids: List(Int), g: Graph, part: Map(Int, Int), seed: Map(Int, Int)) -> Equivalent(Map(Int, Int), part_totals(ids, g, part, seed), part_totals(ids, g, part, seed)) = reflexive(part_totals(ids, g, part, seed))

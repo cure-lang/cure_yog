@@ -12,7 +12,7 @@ mod Yog.DAG.Model
     graph: Graph
 
   ## Create an empty DAG.
-  @total true
+  @reducible
   fn empty_dag() -> Dag = Dag{graph: directed()}
 
   ## Validate and wrap a directed `Graph` as a `Dag`.
@@ -26,7 +26,7 @@ mod Yog.DAG.Model
         else       -> None()
 
   ## Add a node to the DAG (cannot introduce a cycle).
-  @total true
+  @reducible
   fn dag_add_node(d: Dag, id: Int, data: Int) -> Dag = Dag{graph: add_node(d.graph, id, data)}
 
   ## Add an edge to the DAG, returning `None()` if it would create a cycle.
@@ -37,7 +37,7 @@ mod Yog.DAG.Model
       else        -> None()
 
   ## Extract the underlying `Graph`.
-  @total true
+  @reducible
   fn unwrap_dag(d: Dag) -> Graph = d.graph
 
   ## Compute a topological ordering of the DAG.

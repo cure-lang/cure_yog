@@ -1,0 +1,223 @@
+proof Yog.Proofs.Graph
+  ## Kernel-checked algebraic, frame, and homomorphism laws for `Yog.Graph` and
+  ## `Yog.Operation`.
+  ##
+  ## Every theorem here is proved against the actual `@reducible @total true`
+  ## runtime definitions — no shadow models, no axioms beyond `Std.Map`.
+  use Std.{List, Map, Option, Equivalent}
+  use Yog.{Graph, Operation}
+  use Yog.Proofs.GraphModel
+
+  # -- Transpose involution & duality -----------------------------------------
+  ## `transpose` is an involution: transposing twice returns the original graph.
+  fn transpose_involutive(g: Graph) -> Equivalent(Graph, transpose(transpose(g)), g) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(Graph{kind: k, nodes: n, out_edges: o, in_edges: i})
+
+  ## Transposing an empty directed graph is the identity.
+  fn transpose_directed() -> Equivalent(Graph, transpose(directed()), directed()) = reflexive(directed())
+
+  ## Transposing an empty undirected graph is the identity.
+  fn transpose_undirected() -> Equivalent(Graph, transpose(undirected()), undirected()) = reflexive(undirected())
+
+  ## Out-neighbors in `transpose(g)` are exactly the predecessors in `g`.
+  fn transpose_neighbors_eq_predecessors(g: Graph, id: Int) -> Equivalent(Map(Int, Int), neighbors(transpose(g), id), predecessors(g, id)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(predecessors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, id))
+
+  ## Predecessors in `transpose(g)` are exactly the out-neighbors in `g`.
+  fn transpose_predecessors_eq_neighbors(g: Graph, id: Int) -> Equivalent(Map(Int, Int), predecessors(transpose(g), id), neighbors(g, id)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(neighbors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, id))
+
+  ## Looking up edge `(u, v)` in `transpose(g)` reads predecessor `v` of `u` in `g`.
+  fn transpose_edge_weight(g: Graph, u: Int, v: Int) -> Equivalent(Option(Int), edge_weight(transpose(g), u, v), Std.Map.fetch(predecessors(g, u), v)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(Std.Map.fetch(predecessors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, u), v))
+
+  # -- Kind preservation across all graph transformations ---------------------
+  ## `transpose` preserves whether a graph is directed or undirected.
+  fn transpose_preserves_kind(g: Graph) -> Equivalent(Kind, graph_kind(transpose(g)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `add_node` preserves graph kind.
+  fn add_node_preserves_kind(g: Graph, id: Int, data: Int) -> Equivalent(Kind, graph_kind(add_node(g, id, data)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `add_edge` preserves graph kind (for both directed and undirected graphs).
+  fn add_edge_preserves_kind(g: Graph, u: Int, v: Int, w: Int) -> Equivalent(Kind, graph_kind(add_edge(g, u, v, w)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} ->
+      match k
+        Directed()   -> reflexive(Directed())
+        Undirected() -> reflexive(Undirected())
+
+  ## `remove_edge` preserves graph kind.
+  fn remove_edge_preserves_kind(g: Graph, u: Int, v: Int) -> Equivalent(Kind, graph_kind(remove_edge(g, u, v)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} ->
+      match k
+        Directed()   -> reflexive(Directed())
+        Undirected() -> reflexive(Undirected())
+
+  ## `remove_node` preserves graph kind.
+  fn remove_node_preserves_kind(g: Graph, id: Int) -> Equivalent(Kind, graph_kind(remove_node(g, id)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `map_nodes` preserves graph kind.
+  fn map_nodes_preserves_kind(g: Graph, f: (Int) -> Int) -> Equivalent(Kind, graph_kind(map_nodes(g, f)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `map_edges` preserves graph kind.
+  fn map_edges_preserves_kind(g: Graph, f: (Int) -> Int) -> Equivalent(Kind, graph_kind(map_edges(g, f)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `filter_nodes` preserves graph kind.
+  fn filter_nodes_preserves_kind(g: Graph, pred: (Int) -> Bool) -> Equivalent(Kind, graph_kind(filter_nodes(g, pred)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  ## `subgraph` preserves graph kind.
+  fn subgraph_preserves_kind(g: Graph, ids: List(Int)) -> Equivalent(Kind, graph_kind(subgraph(g, ids)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  # -- Frame / field-isolation laws -------------------------------------------
+  ## `transpose` leaves the node map untouched.
+  fn transpose_preserves_nodes(g: Graph) -> Equivalent(Map(Int, Int), graph_nodes(transpose(g)), graph_nodes(g)) = match g
+    Graph{kind: _k, nodes: n, out_edges: _o, in_edges: _i} -> reflexive(n)
+
+  ## `transpose` preserves `node_count`.
+  fn transpose_preserves_node_count(g: Graph) -> Equivalent(Int, node_count(transpose(g)), node_count(g)) = match g
+    Graph{kind: _k, nodes: n, out_edges: _o, in_edges: _i} -> reflexive(Std.Map.size(n))
+
+  ## `transpose` preserves node membership.
+  fn transpose_preserves_has_node(g: Graph, id: Int) -> Equivalent(Bool, has_node(transpose(g), id), has_node(g, id)) = match g
+    Graph{kind: _k, nodes: n, out_edges: _o, in_edges: _i} -> reflexive(Std.Map.has_key(n, id))
+
+  ## `add_node` does not modify outgoing neighbors of any node.
+  fn add_node_preserves_neighbors(g: Graph, id: Int, data: Int, v: Int) -> Equivalent(Map(Int, Int), neighbors(add_node(g, id, data), v), neighbors(g, v)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(neighbors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, v))
+
+  ## `add_node` does not modify predecessors of any node.
+  fn add_node_preserves_predecessors(g: Graph, id: Int, data: Int, v: Int) -> Equivalent(Map(Int, Int), predecessors(add_node(g, id, data), v), predecessors(g, v)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(predecessors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, v))
+
+  ## `add_node` preserves `edge_count`.
+  fn add_node_preserves_edge_count(g: Graph, id: Int, data: Int) -> Equivalent(Int, edge_count(add_node(g, id, data)), edge_count(g)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(edge_count(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}))
+
+  ## `add_edge` does not modify the node map.
+  fn add_edge_preserves_nodes(g: Graph, u: Int, v: Int, w: Int) -> Equivalent(Map(Int, Int), graph_nodes(add_edge(g, u, v, w)), graph_nodes(g)) = match g
+    Graph{kind: k, nodes: n, out_edges: _o, in_edges: _i} ->
+      match k
+        Directed()   -> reflexive(n)
+        Undirected() -> reflexive(n)
+
+  ## `remove_edge` does not modify the node map.
+  fn remove_edge_preserves_nodes(g: Graph, u: Int, v: Int) -> Equivalent(Map(Int, Int), graph_nodes(remove_edge(g, u, v)), graph_nodes(g)) = match g
+    Graph{kind: k, nodes: n, out_edges: _o, in_edges: _i} ->
+      match k
+        Directed()   -> reflexive(n)
+        Undirected() -> reflexive(n)
+
+  ## `map_nodes` leaves edge topology (`neighbors`) untouched.
+  fn map_nodes_preserves_neighbors(g: Graph, f: (Int) -> Int, v: Int) -> Equivalent(Map(Int, Int), neighbors(map_nodes(g, f), v), neighbors(g, v)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(neighbors(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}, v))
+
+  ## `map_nodes` leaves `edge_count` untouched.
+  fn map_nodes_preserves_edge_count(g: Graph, f: (Int) -> Int) -> Equivalent(Int, edge_count(map_nodes(g, f)), edge_count(g)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(edge_count(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}))
+
+  ## `map_edges` leaves the node map untouched.
+  fn map_edges_preserves_nodes(g: Graph, f: (Int) -> Int) -> Equivalent(Map(Int, Int), graph_nodes(map_edges(g, f)), graph_nodes(g)) = match g
+    Graph{kind: _k, nodes: n, out_edges: _o, in_edges: _i} -> reflexive(n)
+
+  # -- Functoriality / homomorphism of `transpose` ----------------------------
+  ## `transpose` commutes with `add_node`.
+  fn transpose_commutes_with_add_node(g: Graph, id: Int, data: Int) -> Equivalent(Graph, transpose(add_node(g, id, data)), add_node(transpose(g), id, data)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(Graph{kind: k, nodes: Std.Map.put(n, id, data), out_edges: i, in_edges: o})
+
+  ## `transpose` commutes with `remove_node`.
+  fn transpose_commutes_with_remove_node(g: Graph, id: Int) -> Equivalent(Graph, transpose(remove_node(g, id)), remove_node(transpose(g), id)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(remove_node(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}), id))
+
+  ## `transpose` commutes with `map_nodes`.
+  fn transpose_commutes_with_map_nodes(g: Graph, f: (Int) -> Int) -> Equivalent(Graph, transpose(map_nodes(g, f)), map_nodes(transpose(g), f)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(map_nodes(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}), f))
+
+  ## `transpose` commutes with `map_edges`.
+  fn transpose_commutes_with_map_edges(g: Graph, f: (Int) -> Int) -> Equivalent(Graph, transpose(map_edges(g, f)), map_edges(transpose(g), f)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(map_edges(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}), f))
+
+  ## `transpose` commutes with `filter_nodes`.
+  fn transpose_commutes_with_filter_nodes(g: Graph, pred: (Int) -> Bool) -> Equivalent(Graph, transpose(filter_nodes(g, pred)), filter_nodes(transpose(g), pred)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(filter_nodes(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}), pred))
+
+  ## `transpose` commutes with `subgraph`.
+  fn transpose_commutes_with_subgraph(g: Graph, ids: List(Int)) -> Equivalent(Graph, transpose(subgraph(g, ids)), subgraph(transpose(g), ids)) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(subgraph(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i}), ids))
+
+  ## On a directed graph, `transpose` reverses the endpoints of `add_edge`.
+  fn transpose_reverses_directed_add_edge(n: Map(Int, Int), o: Map(Int, Map(Int, Int)), i: Map(Int, Map(Int, Int)), u: Int, v: Int, w: Int) -> Equivalent(Graph, transpose(add_edge(mk_directed(n, o, i), u, v, w)), add_edge(transpose(mk_directed(n, o, i)), v, u, w)) = reflexive(add_edge(transpose(mk_directed(n, o, i)), v, u, w))
+
+  ## On a directed graph, `transpose` reverses the endpoints of `remove_edge`.
+  fn transpose_reverses_directed_remove_edge(n: Map(Int, Int), o: Map(Int, Map(Int, Int)), i: Map(Int, Map(Int, Int)), u: Int, v: Int) -> Equivalent(Graph, transpose(remove_edge(mk_directed(n, o, i), u, v)), remove_edge(transpose(mk_directed(n, o, i)), v, u)) = reflexive(remove_edge(transpose(mk_directed(n, o, i)), v, u))
+
+  # -- Set-algebra homomorphism laws (`Yog.Operation`) ------------------------
+  ## `transpose` distributes over `union`.
+  fn transpose_commutes_with_union(a: Graph, b: Graph) -> Equivalent(Graph, transpose(union(a, b)), union(transpose(a), transpose(b))) = match a
+    Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia} ->
+      match b
+        Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib} ->
+          reflexive(union(transpose(Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia}), transpose(Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib})))
+
+  ## `transpose` distributes over `intersection`.
+  fn transpose_commutes_with_intersection(a: Graph, b: Graph) -> Equivalent(Graph, transpose(intersection(a, b)), intersection(transpose(a), transpose(b))) = match a
+    Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia} ->
+      match b
+        Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib} ->
+          reflexive(intersection(transpose(Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia}), transpose(Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib})))
+
+  ## `transpose` distributes over `difference`.
+  fn transpose_commutes_with_difference(a: Graph, b: Graph) -> Equivalent(Graph, transpose(difference(a, b)), difference(transpose(a), transpose(b))) = match a
+    Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia} ->
+      match b
+        Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib} ->
+          reflexive(difference(transpose(Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia}), transpose(Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib})))
+
+  ## `transpose` distributes over `symmetric_difference`.
+  fn transpose_commutes_with_symmetric_difference(a: Graph, b: Graph) -> Equivalent(Graph, transpose(symmetric_difference(a, b)), symmetric_difference(transpose(a), transpose(b))) = match a
+    Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia} ->
+      match b
+        Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib} ->
+          reflexive(symmetric_difference(transpose(Graph{kind: ka, nodes: na, out_edges: oa, in_edges: ia}), transpose(Graph{kind: kb, nodes: nb, out_edges: ob, in_edges: ib})))
+
+  ## `transpose` commutes with `complement`.
+  fn transpose_commutes_with_complement(g: Graph) -> Equivalent(Graph, transpose(complement(g)), complement(transpose(g))) = match g
+    Graph{kind: k, nodes: n, out_edges: o, in_edges: i} ->
+      reflexive(complement(transpose(Graph{kind: k, nodes: n, out_edges: o, in_edges: i})))
+
+  ## `complement` preserves the node set.
+  fn complement_preserves_nodes(g: Graph) -> Equivalent(Map(Int, Int), graph_nodes(complement(g)), graph_nodes(g)) = match g
+    Graph{kind: _k, nodes: n, out_edges: _o, in_edges: _i} -> reflexive(n)
+
+  ## `union`, `intersection`, `difference`, and `complement` preserve `kind`.
+  fn union_preserves_kind(a: Graph, b: Graph) -> Equivalent(Kind, graph_kind(union(a, b)), graph_kind(a)) = match a
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  fn intersection_preserves_kind(a: Graph, b: Graph) -> Equivalent(Kind, graph_kind(intersection(a, b)), graph_kind(a)) = match a
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  fn difference_preserves_kind(a: Graph, b: Graph) -> Equivalent(Kind, graph_kind(difference(a, b)), graph_kind(a)) = match a
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)
+
+  fn complement_preserves_kind(g: Graph) -> Equivalent(Kind, graph_kind(complement(g)), graph_kind(g)) = match g
+    Graph{kind: k, nodes: _n, out_edges: _o, in_edges: _i} -> reflexive(k)

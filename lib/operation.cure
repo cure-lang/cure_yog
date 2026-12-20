@@ -37,7 +37,7 @@ mod Yog.Operation
 
   Node data and edge weights come from `a` when both have them.
   ###
-  @total true
+  @reducible
   fn union(a: Graph, b: Graph) -> Graph = Graph{a | nodes: merge_nodes(a.nodes, b.nodes), out_edges: merge_adjacency(a.out_edges, b.out_edges), in_edges: merge_adjacency(a.in_edges, b.in_edges)}
 
   ## Merge two node maps, keeping `a`'s value on conflict.
@@ -77,7 +77,7 @@ mod Yog.Operation
 
   # -- Intersection -----------------------------------------------------------
   ## The intersection: nodes and edges present in both graphs.
-  @total true
+  @reducible
   fn intersection(a: Graph, b: Graph) -> Graph = Graph{a | nodes: common_nodes(a.nodes, b.nodes), out_edges: common_adjacency(a.out_edges, b.out_edges), in_edges: common_adjacency(a.in_edges, b.in_edges)}
 
   ## The entries of `a` whose key is also in `b`.
@@ -126,7 +126,7 @@ mod Yog.Operation
 
   # -- Difference -------------------------------------------------------------
   ## The difference: nodes and edges in `a` but not in `b`.
-  @total true
+  @reducible
   fn difference(a: Graph, b: Graph) -> Graph = Graph{a | nodes: drop_common(a.nodes, b.nodes), out_edges: drop_common_adjacency(a.out_edges, b.out_edges), in_edges: drop_common_adjacency(a.in_edges, b.in_edges)}
 
   ## The entries of `a` whose key is NOT in `b`.
@@ -173,7 +173,7 @@ mod Yog.Operation
 
   # -- Symmetric difference ---------------------------------------------------
   ## Nodes and edges in exactly one of the two graphs.
-  @total true
+  @reducible
   fn symmetric_difference(a: Graph, b: Graph) -> Graph = union(difference(a, b), difference(b, a))
 
   # -- Complement -------------------------------------------------------------
@@ -183,7 +183,7 @@ mod Yog.Operation
   Self-loops are excluded — a node is not connected to itself in the
   complement. Weights are 1.
   ###
-  @total true
+  @reducible
   fn complement(g: Graph) -> Graph = Graph{g | out_edges: complement_adjacency(g.out_edges, Std.Map.keys(g.nodes)), in_edges: complement_adjacency(g.in_edges, Std.Map.keys(g.nodes))}
 
   ## Build the complement adjacency for every node.
