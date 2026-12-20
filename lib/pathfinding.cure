@@ -40,20 +40,33 @@ mod Yog.Pathfinding
   ###
   fn bellman_ford(g: Graph, source: Int) -> Option(Map(Int, Int)) =
     let start = Std.Map.put(no_int_map(), source, 0)
-    let relaxed = relax_rounds(g, edges(g), start, Std.Map.size(g.nodes))
+    let es: List(Tuple(Int, Int, Int)) = edges(g)
+    let relaxed = relax_rounds(g, es, start, Std.Map.size(g.nodes))
     pickup
-      has_negative_cycle(g, edges(g), relaxed) -> None()
-      else                                     -> Some(relaxed)
+      has_negative_cycle(g, es, relaxed) -> None()
+      else                               -> Some(relaxed)
 
   ###
-  Relax every edge `n - 1` times.
+  Relax every edge `n - 1` times, stopping early once a pass changes nothing.
 
   `n - 1` passes suffice for any graph without a negative cycle: each pass
-  guarantees one more edge in the shortest-path tree is correct.
+  guarantees one more edge in the shortest-path tree is correct. But a pass
+  that changes nothing proves the distances have already converged, so every
+  remaining pass is a no-op — the previous version ran all `n - 1` of them
+  regardless, which is why an ER30 graph (30 nodes, 85 edges) paid for 29
+  full passes when it converges in a handful.
+
+  Early exit is sound: a fixed point of the relaxation operator is a solution
+  of the shortest-path recurrence, so no later pass can improve it.
   ###
   local fn relax_rounds(g: Graph, es: List(Tuple(Int, Int, Int)), dists: Map(Int, Int), n: Int) -> Map(Int, Int) = match n
-    0 -> dists
-    _ -> relax_rounds(g, es, relax_pass(es, dists), n - 1)
+    0 ->
+      dists
+    _ ->
+      let next: Map(Int, Int) = relax_pass(es, dists)
+      pickup
+        not_equal_maps(dists, next) -> relax_rounds(g, es, next, n - 1)
+        else                        -> next
 
   ## One relaxation pass over every edge.
   @total true

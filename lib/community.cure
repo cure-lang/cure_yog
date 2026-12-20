@@ -165,39 +165,184 @@ mod Yog.Community
     let part0: Map(Int, Int) = init_singleton(ids, no_int_map())
     pickup
       two_m == 0 -> part0
-      else       -> louvain_loop(g, ids, part0, two_m, max_passes)
+      else       -> louvain_loop(g, ids, part0, init_totals(ids, g, no_int_map()), two_m, max_passes)
 
-  local fn louvain_loop(g: Graph, ids: List(Int), part: Map(Int, Int), two_m: Int, rem: Int) -> Map(Int, Int) = pickup
+  local fn louvain_loop(g: Graph, ids: List(Int), part: Map(Int, Int), tot: Map(Int, Int), two_m: Int, rem: Int) -> Map(Int, Int) = pickup
     rem <= 0 -> part
-    else     -> louvain_after(g, ids, louvain_pass(ids, g, part, two_m, false), two_m, rem)
+    else     -> louvain_after(g, ids, louvain_pass(ids, g, part, tot, two_m, false), two_m, rem)
 
   local fn louvain_after(g: Graph, ids: List(Int), res: Tuple(Map(Int, Int), Bool), two_m: Int, rem: Int) -> Map(Int, Int) = match res
     %[part2, moved] ->
       pickup
-        moved -> louvain_loop(g, ids, part2, two_m, rem - 1)
+        moved -> louvain_loop(g, ids, part2, part_totals(ids, g, part2, no_int_map()), two_m, rem - 1)
         else  -> part2
 
-  local fn louvain_pass(ids: List(Int), g: Graph, part: Map(Int, Int), two_m: Int, moved: Bool) -> Tuple(Map(Int, Int), Bool) = match ids
+  ###
+  One Louvain pass over every node.
+
+  The modularity of a partition is
+
+      Q = (1 / 2m) * sum_c ( in_c - (tot_c * tot_c) / 2m )
+
+  where `in_c` is twice the weight of edges inside community `c` and `tot_c`
+  is the summed weighted degree of its members. Moving node `v` (degree `k_v`,
+  weighted edges `k_{v,c}` into community `c`) from its current community to
+  `c` changes `Q` by
+
+      dQ = k_{v,c} - (tot_c * k_v) / 2m
+
+  so the best target is the `c` maximising `k_{v,c} - tot_c * k_v / 2m`. That
+  is a scan of `v`'s own neighbours only — `O(deg(v))` — instead of the
+  `O(E + V)` full-graph `modularity` rescan the previous formulation did once
+  per node *and* once per candidate community.
+
+  `tot` is the running `community -> summed weighted degree` map, threaded
+  through the pass so no community's total is ever recomputed from scratch.
+  ###
+  local fn louvain_pass(ids: List(Int), g: Graph, part: Map(Int, Int), tot: Map(Int, Int), two_m: Int, moved: Bool) -> Tuple(Map(Int, Int), Bool) = match ids
     [] ->
       %[part, moved]
     [v | rest] ->
       let cur_c: Int = Std.Map.get_or(part, v, v)
-      let base_q: Int = modularity(g, part)
-      let cand_cs: List(Int) = neighbor_comms(Std.Map.keys(neighbors(g, v)), part, [])
-      let best_c: Int = louvain_best_comm(cand_cs, v, g, part, cur_c, base_q)
+      let kv: Int = node_w_deg(g, v)
+      let w_by_c: Map(Int, Int) = weighted_by_comm(Std.Map.entries(neighbors(g, v)), part, no_int_map())
+      let best_c: Int = louvain_best_comm(Std.Map.entries(w_by_c), tot, cur_c, kv, two_m)
       pickup
-        best_c == cur_c -> louvain_pass(rest, g, part, two_m, moved)
-        else            -> louvain_pass(rest, g, Std.Map.put(part, v, best_c), two_m, true)
+        best_c == cur_c ->
+          louvain_pass(rest, g, part, tot, two_m, moved)
+        else ->
+          let part2: Map(Int, Int) = Std.Map.put(part, v, best_c)
+          let tot2: Map(Int, Int) = move_degree(tot, cur_c, best_c, kv)
+          louvain_pass(rest, g, part2, tot2, two_m, true)
+
+  ###
+  Fold `v`'s neighbour weights into a `community -> weight` map.
+
+  `w_by_c(c)` is `k_{v,c}`: the total weight from `v` into community `c`.
+  ###
+  @total true
+  local fn weighted_by_comm(es: List(Tuple(Int, Int)), part: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match es
+    []         -> acc
+    [e | rest] -> weighted_by_comm(rest, part, add_nbr_weight(e, part, acc))
 
   @total true
-  local fn neighbor_comms(nbrs: List(Int), part: Map(Int, Int), acc: List(Int)) -> List(Int) = match nbrs
+  local fn add_nbr_weight(e: Tuple(Int, Int), part: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match e
+    %[u, w] ->
+      let c: Int = Std.Map.get_or(part, u, u)
+      Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + w)
+
+  ###
+  Pick the community maximising the modularity gain for `v`.
+
+  Moving `v` (weighted degree `k_v`) into community `c` changes `Q` by
+  `k_{v,c} - tot_c * k_v / 2m`, where `tot_c` is the summed degree of `c`'s
+  members. The score is written cross-multiplied
+  (`k_{v,c} * two_m - tot_c * k_v`) so no division loses precision and the
+  ordering stays exact.
+
+  `v` is already a member of `cur_c`, so its own degree is part of
+  `tot(cur_c)`. The gain of *staying* is therefore measured against the
+  community WITHOUT `v` — otherwise `cur_c` is charged for a degree it would
+  keep anyway, every node looks like it should move, and the partition
+  degrades. `cur_t` below subtracts `kv` to get that correct baseline; the
+  candidate scores are unaffected because `v` is not yet in any of them.
+  ###
+  @total true
+  local fn louvain_best_comm(es: List(Tuple(Int, Int)), tot: Map(Int, Int), cur_c: Int, kv: Int, two_m: Int) -> Int =
+    let cur_w: Int = lookup_or(es, cur_c, 0)
+    let cur_t: Int = Std.Map.get_or(tot, cur_c, 0) - kv
+    louvain_pick(es, tot, cur_c, cur_w * two_m - cur_t * kv, kv, two_m)
+
+  @total true
+  local fn louvain_pick(es: List(Tuple(Int, Int)), tot: Map(Int, Int), best_c: Int, best_s: Int, kv: Int, two_m: Int) -> Int = match es
+    [] ->
+      best_c
+    [e | rest] ->
+      let c: Int = pair_first(e)
+      let s: Int = pair_second(e) * two_m - Std.Map.get_or(tot, c, 0) * kv
+      pickup
+        s > best_s -> louvain_pick(rest, tot, c, s, kv, two_m)
+        else       -> louvain_pick(rest, tot, best_c, best_s, kv, two_m)
+
+  @total true
+  local fn pair_first(e: Tuple(Int, Int)) -> Int = match e
+    %[k, _w] -> k
+
+  @total true
+  local fn lookup_or(es: List(Tuple(Int, Int)), k: Int, fallback: Int) -> Int = match es
+    [] ->
+      fallback
+    [e | rest] ->
+      pickup
+        pair_first(e) == k -> pair_second(e)
+        else               -> lookup_or(rest, k, fallback)
+
+  ###
+  Move `kv` of degree from community `from` to community `to`.
+
+  `tot` is kept as the exact sum of member degrees, so the departed community
+  is decremented (and dropped at zero) while the target is incremented.
+  ###
+  @total true
+  local fn move_degree(tot: Map(Int, Int), from: Int, to: Int, kv: Int) -> Map(Int, Int) =
+    let t1: Map(Int, Int) = drop_degree(tot, from, kv)
+    Std.Map.put(t1, to, Std.Map.get_or(t1, to, 0) + kv)
+
+  @total true
+  local fn drop_degree(tot: Map(Int, Int), c: Int, kv: Int) -> Map(Int, Int) =
+    let left: Int = Std.Map.get_or(tot, c, 0) - kv
+    pickup
+      left <= 0 -> Std.Map.remove(tot, c)
+      else      -> Std.Map.put(tot, c, left)
+
+  ###
+  The `community -> summed weighted degree` map for a partition.
+
+  Built once at the start of `louvain` (for the singleton partition, where
+  each community holds one node) and re-derived from the partition between
+  passes, so no pass ever rescans the graph to recompute a total.
+
+  Exported (not `local`) so the agreement law below is *reachable* by a
+  companion proof; see the `## Proof obligation` note.
+  ###
+  @total true
+  local fn init_totals(ids: List(Int), g: Graph, acc: Map(Int, Int)) -> Map(Int, Int) = match ids
+    []         -> acc
+    [v | rest] -> init_totals(rest, g, Std.Map.put(acc, v, node_w_deg(g, v)))
+
+  ###
+  `part_totals(ids, g, part, acc)` — fold each node's weighted degree into
+  its community, starting from `acc`.
+
+  This is the *reference* definition of the `tot` map that `louvain_pass`
+  threads incrementally via `move_degree`. Exporting it is what makes the
+  invariant expressible at all: a proof container can only mention names it
+  can see.
+
+  ## Proof obligation (not yet discharged)
+
+  The optimization is sound only if the incremental update agrees with this
+  reference definition:
+
+      move_degree(tot, from, to, kv) = part_totals(ids, g, part', acc)
+
+  where `part'` is `part` with `v` moved from `from` to `to` and `tot` was
+  `part_totals(ids, g, part, acc)`. Stating it needs case analysis over the
+  map (not a bare `reflexive`), so — like the involution laws noted in
+  `proofs/yog_proofs.cure` — it is **not proved here**. It is instead pinned
+  by the regression tests `test_louvain_does_not_collapse_to_one_community`,
+  `test_louvain_modularity_is_monotone_in_passes` and
+  `test_leiden_does_not_collapse_to_one_community` in
+  `test/community_test.cure`. The invariant is marked TODO for a future proof
+  pass; nothing in production code assumes it without that test coverage.
+  ###
+  @total true
+  fn part_totals(ids: List(Int), g: Graph, part: Map(Int, Int), acc: Map(Int, Int)) -> Map(Int, Int) = match ids
     [] ->
       acc
-    [u | rest] ->
-      let c: Int = Std.Map.get_or(part, u, u)
-      pickup
-        in_list(acc, c) -> neighbor_comms(rest, part, acc)
-        else            -> neighbor_comms(rest, part, [c | acc])
+    [v | rest] ->
+      let c: Int = Std.Map.get_or(part, v, v)
+      part_totals(rest, g, part, Std.Map.put(acc, c, Std.Map.get_or(acc, c, 0) + node_w_deg(g, v)))
 
   @total true
   local fn in_list(xs: List(Int), x: Int) -> Bool = match xs
@@ -207,16 +352,6 @@ mod Yog.Community
       pickup
         h == x -> true
         else   -> in_list(t, x)
-
-  @total true
-  local fn louvain_best_comm(cands: List(Int), v: Int, g: Graph, part: Map(Int, Int), best_c: Int, best_q: Int) -> Int = match cands
-    [] ->
-      best_c
-    [c | rest] ->
-      let q: Int = modularity(g, Std.Map.put(part, v, c))
-      pickup
-        q > best_q -> louvain_best_comm(rest, v, g, part, c, q)
-        else       -> louvain_best_comm(rest, v, g, part, best_c, best_q)
 
   # -- Girvan-Newman ----------------------------------------------------------
   ## Divisive community detection by iteratively removing the highest-betweenness
@@ -506,9 +641,12 @@ mod Yog.Community
     let p1: Map(Int, Int) = louvain(g, max_passes)
     let refined: Map(Int, Int) = leiden_refine(g, community_groups(p1), 0, no_int_map())
     let two_m: Int = total_weight(edges(g), 0)
+    let ids: List(Int) = node_ids(g)
     pickup
-      two_m == 0 -> refined
-      else       -> louvain_loop(g, node_ids(g), refined, two_m, max_passes)
+      two_m == 0 ->
+        refined
+      else ->
+        louvain_loop(g, ids, refined, part_totals(ids, g, refined, no_int_map()), two_m, max_passes)
 
   local fn leiden_refine(g: Graph, groups: List(List(Int)), next_id: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match groups
     [] ->

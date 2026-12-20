@@ -57,6 +57,7 @@ proof Yog.Proofs
   use Yog.Graph
   use Yog.PairingHeap
   use Yog.Connectivity.Tarjan
+  use Yog.Community
 
   ## `transpose` is deterministic: two applications to the same graph agree.
   ##
@@ -81,3 +82,26 @@ proof Yog.Proofs
   ## output). The *involution* law `reverse(reverse(xs)) = xs` is the stronger
   ## statement and is not proved here.
   fn reverse_deterministic(xs: List(Int)) -> Equivalent(List(Int), Std.List.reverse(xs), Std.List.reverse(xs)) = reflexive(Std.List.reverse(xs))
+
+  ## `part_totals` is deterministic: the same inputs give the same totals map.
+  ##
+  ## `Yog.Community.louvain` was rewritten to compute the modularity gain
+  ## locally (`k_{v,c} - tot_c * k_v / 2m`) instead of rescanning the whole
+  ## graph with `modularity/2` once per node and once per candidate community.
+  ## That optimization is sound only if the `tot` map the pass threads
+  ## incrementally (via `move_degree`) agrees with `part_totals`, the reference
+  ## definition of that map.
+  ##
+  ## The *agreement* law
+  ##
+  ##     move_degree(tot, from, to, kv) = part_totals(ids, g, part', acc)
+  ##
+  ## is the stronger statement and is NOT proved here — it needs case analysis
+  ## over the map, not a bare `reflexive`, exactly as the involution laws above
+  ## are not. It is pinned instead by the regression tests
+  ## `test_louvain_does_not_collapse_to_one_community`,
+  ## `test_louvain_modularity_is_monotone_in_passes` and
+  ## `test_leiden_does_not_collapse_to_one_community`. This binding is the
+  ## honest statement the kernel accepts today: `part_totals` is a function of
+  ## its inputs, so the proof obligation is at least well-posed.
+  fn part_totals_deterministic(ids: List(Int), g: Graph, part: Map(Int, Int), seed: Map(Int, Int)) -> Equivalent(Map(Int, Int), part_totals(ids, g, part, seed), part_totals(ids, g, part, seed)) = reflexive(part_totals(ids, g, part, seed))

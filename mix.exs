@@ -34,7 +34,9 @@ defmodule YogCure.MixProject do
   defp deps do
     [
       {:mix_cure, "~> 0.1"},
-      {:ex_doc, "~> 0.34", only: :dev, runtime: false}
+      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
+      {:benchee, "~> 1.5", only: :dev},
+      {:yog_ex, "~> 1.0", only: :dev}
     ]
   end
 

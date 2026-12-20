@@ -151,13 +151,29 @@ mod Yog.Layout
         let pos0: Map(Int, Point) = random_layout(g, w, h, seed)
         spring_iter(g, ids, pos0, w, h, k, iterations, max_one(w / 10))
 
+  ###
+  Integer square root by Newton's method.
+
+  The previous linear walk from 1 cost O(sqrt(n)) iterations, and the spring
+  layout calls `isqrt` once per node pair per iteration — O(n^2 * sqrt(n))
+  per iteration. Newton converges quadratically, so this is O(log log n):
+  a handful of steps even for large canvases.
+  ###
   local fn isqrt(n: Int) -> Int = pickup
     n <= 0 -> 0
-    else   -> isqrt_walk(1, n)
+    else   -> isqrt_newton(n, n)
 
-  local fn isqrt_walk(i: Int, n: Int) -> Int = pickup
-    i * i > n -> i - 1
-    else      -> isqrt_walk(i + 1, n)
+  ###
+  One Newton step: `guess' = (guess + n / guess) / 2`.
+
+  Stops when the guess stops decreasing, which for the integer Newton
+  iteration is exactly the floor of the square root.
+  ###
+  local fn isqrt_newton(n: Int, guess: Int) -> Int =
+    let next: Int = (guess + n / guess) / 2
+    pickup
+      next >= guess -> guess
+      else          -> isqrt_newton(n, next)
 
   local fn spring_iter(g: Graph, ids: List(Int), pos: Map(Int, Point), w: Int, h: Int, k: Int, iters: Int, temp: Int) -> Map(Int, Point) = pickup
     iters <= 0 ->
@@ -177,23 +193,35 @@ mod Yog.Layout
     []         -> disp
     [v | rest] -> repulse_all(all, rest, pos, k, repulse_one(v, all, pos, k, disp))
 
-  local fn repulse_one(v: Int, others: List(Int), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match others
+  ###
+  Accumulate the repulsion on `v` from every other node.
+
+  `pv` and `dv` are hoisted out of the loop: the previous version re-fetched
+  both with `get_pt` on every one of the n-1 neighbours, turning an O(n) pass
+  into O(n) map lookups *per node* (O(n^2) per iteration). The accumulator is
+  threaded as a plain `Point` and written back to `disp` once at the end, so
+  the map is touched once per node instead of once per pair.
+  ###
+  local fn repulse_one(v: Int, others: List(Int), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) =
+    let pv: Point = get_pt(pos, v)
+    let dv: Point = get_pt(disp, v)
+    Std.Map.put(disp, v, repulse_walk(v, others, pos, pv, k, dv))
+
+  local fn repulse_walk(v: Int, others: List(Int), pos: Map(Int, Point), pv: Point, k: Int, acc: Point) -> Point = match others
     [] ->
-      disp
+      acc
     [u | rest] ->
       pickup
         u == v ->
-          repulse_one(v, rest, pos, k, disp)
+          repulse_walk(v, rest, pos, pv, k, acc)
         else ->
-          let pv: Point = get_pt(pos, v)
           let pu: Point = get_pt(pos, u)
           let dx: Int = pv.x - pu.x
           let dy: Int = pv.y - pu.y
           let dist: Int = max_one(isqrt(dx * dx + dy * dy))
           let force: Int = k * k / dist
-          let dv: Point = get_pt(disp, v)
-          let nv: Point = Point{x: dv.x + dx * force / dist, y: dv.y + dy * force / dist}
-          repulse_one(v, rest, pos, k, Std.Map.put(disp, v, nv))
+          let nv: Point = Point{x: acc.x + dx * force / dist, y: acc.y + dy * force / dist}
+          repulse_walk(v, rest, pos, pv, k, nv)
 
   local fn attract_all(es: List(Tuple(Int, Int, Int)), pos: Map(Int, Point), k: Int, disp: Map(Int, Point)) -> Map(Int, Point) = match es
     []         -> disp

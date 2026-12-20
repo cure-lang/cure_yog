@@ -7,3 +7,7 @@
 *.sock
 *.tar
 erl_crash.dump
+
+# Tool runtime state (Ragex knowledge graph, Yoke sessions/telemetry)
+/.ragex/
+/.yoke/

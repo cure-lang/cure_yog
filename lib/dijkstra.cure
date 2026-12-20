@@ -37,49 +37,74 @@ mod Yog.Pathfinding.Dijkstra
   absent from the map rather than mapped to a sentinel — a caller that
   needs a total answer uses `distance(g, source, node)`.
   ###
-  fn shortest_paths(g: Graph, source: Int) -> Map(Int, Int) = loop(g, push(empty(), 0, source), Std.Map.new())
+  fn shortest_paths(g: Graph, source: Int) -> Map(Int, Int) = loop(g, push(empty(), 0, source), Std.Map.new(), Std.Map.put(Std.Map.new(), source, 0))
 
   ###
   The main label-setting loop.
 
-  `settled` holds the final distances. `heap` holds candidate labels, some
-  of which are stale — a node can be pushed more than once, and the first
-  pop of a node is the one that settles it.
+  `settled` holds the final distances. `dist` holds the best known label for
+  every node seen so far, and is what makes the lazy heap efficient: an edge
+  is only pushed when it actually improves on the best label already known.
+
+  The previous version pushed **every** edge and filtered staleness only at
+  pop time, so the heap held one entry per relaxed edge rather than one per
+  improvement — for an ER50 graph that is ~240 entries per run instead of a
+  handful per node.
   ###
-  local fn loop(g: Graph, heap: Heap, settled: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
+  local fn loop(g: Graph, heap: Heap, settled: Map(Int, Int), dist: Map(Int, Int)) -> Map(Int, Int) = match pop(heap)
     None() ->
       settled
     Some(%[d, u, rest]) ->
       pickup
         Std.Map.has_key(settled, u) ->
-          loop(g, rest, settled)
+          loop(g, rest, settled, dist)
         else ->
-          loop(g, relax_neighbors(g, u, d, rest), Std.Map.put(settled, u, d))
+          let relaxed: Tuple(Heap, Map(Int, Int)) = relax_neighbors(g, u, d, rest, dist)
+          loop(g, first_of(relaxed), Std.Map.put(settled, u, d), second_of(relaxed))
+
+  @total true
+  local fn first_of(p: Tuple(Heap, Map(Int, Int))) -> Heap = match p
+    %[h, _d] -> h
+
+  @total true
+  local fn second_of(p: Tuple(Heap, Map(Int, Int))) -> Map(Int, Int) = match p
+    %[_h, d] -> d
 
   ###
   Relax every outgoing edge of `u`, pushing improved labels onto `heap`.
 
+  Returns the updated heap together with the updated best-label map.
   Structural on the neighbor list, so this one certifies.
   ###
   @total true
-  local fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap) -> Heap = relax_all(Std.Map.entries(neighbors(g, u)), d, heap)
-
-  ## Fold the `(neighbor, weight)` entries into the heap.
-  @total true
-  local fn relax_all(entries: List(Tuple(Int, Int)), d: Int, heap: Heap) -> Heap = match entries
-    []         -> heap
-    [e | rest] -> relax_all(rest, d, relax_one(e, d, heap))
+  local fn relax_neighbors(g: Graph, u: Int, d: Int, heap: Heap, dist: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int)) = relax_all(Std.Map.entries(neighbors(g, u)), d, heap, dist)
 
   ###
-  Push one improved label, if the edge improves on what is already queued.
+  Fold the `(neighbor, weight)` entries into the heap.
 
-  Without a `dist` map to consult, every edge is pushed and staleness is
-  filtered at pop time. That is the standard lazy-Dijkstra trade: more heap
-  entries, simpler code, same answer.
+  Written as `relax_entry` dispatching to `relax_all` (rather than passing a
+  tuple-returning call as an argument) so the `Cons` branch's result type is
+  the declared `Tuple(Heap, Map(Int, Int))` — the direct-call shape the
+  elaborator accepts, matching `Yog.MST.prim_relax`.
   ###
   @total true
-  local fn relax_one(entry: Tuple(Int, Int), d: Int, heap: Heap) -> Heap = match entry
-    %[v, w] -> push(heap, d + w, v)
+  local fn relax_all(entries: List(Tuple(Int, Int)), d: Int, heap: Heap, dist: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int)) = match entries
+    []         -> %[heap, dist]
+    [e | rest] -> relax_entry(e, rest, d, heap, dist)
+
+  @total true
+  local fn relax_entry(entry: Tuple(Int, Int), rest: List(Tuple(Int, Int)), d: Int, heap: Heap, dist: Map(Int, Int)) -> Tuple(Heap, Map(Int, Int)) = match entry
+    %[v, w] ->
+      let cand: Int = d + w
+      pickup
+        improves(dist, v, cand) -> relax_all(rest, d, push(heap, cand, v), Std.Map.put(dist, v, cand))
+        else                    -> relax_all(rest, d, heap, dist)
+
+  ## `true` when `cand` is a strictly better label for `v` than the best known.
+  @total true
+  local fn improves(dist: Map(Int, Int), v: Int, cand: Int) -> Bool = match Std.Map.fetch(dist, v)
+    None()   -> true
+    Some(dv) -> cand < dv
 
   ## The distance from `source` to `target`, or `None()` when unreachable.
   fn distance(g: Graph, source: Int, target: Int) -> Option(Int) = Std.Map.fetch(shortest_paths(g, source), target)

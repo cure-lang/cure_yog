@@ -62,3 +62,43 @@ mod Yog.CommunityTest
     Std.Test.assert_eq(Std.List.length(community_groups(part)), 2)
     Std.Test.assert_eq(Std.Map.get_or(part, 0, -1), Std.Map.get_or(part, 1, -2))
     Std.Test.assert_eq(Std.Map.get_or(part, 3, -1), Std.Map.get_or(part, 4, -2))
+
+  ###
+  Louvain regression: the incremental `tot` map must never drift from the
+  partition it describes.
+
+  `louvain/2` computes the modularity gain locally (`k_{v,c} - tot_c * k_v /
+  2m`) and threads a `community -> summed weighted degree` map through the
+  pass instead of rescanning the whole graph. Two bugs in that bookkeeping
+  both show up as a *collapse*: every node looks like it should move, so the
+  partition merges into one community and modularity falls to zero. These
+  tests pin the two invariants that prevent it.
+  ###
+  fn test_louvain_does_not_collapse_to_one_community() -> Unit =
+    let g = two_triangles()
+    let part = louvain(g, 10)
+    Std.Test.assert(Std.List.length(community_groups(part)) > 1)
+    Std.Test.assert(modularity(g, part) > 250)
+
+  ## More passes must never make the partition *worse*.
+  ##
+  ## With the incremental totals correct, each pass is a greedy improvement, so
+  ## modularity is monotone non-decreasing in the pass count. A drifting `tot`
+  ## breaks this — during development, on an ER50 graph, modularity oscillated
+  ## 172 -> 222 -> 209 -> 186 before settling, i.e. more passes made it worse.
+  fn test_louvain_modularity_is_monotone_in_passes() -> Unit =
+    let g = two_triangles()
+    let one = modularity(g, louvain(g, 1))
+    let two = modularity(g, louvain(g, 2))
+    let ten = modularity(g, louvain(g, 10))
+    Std.Test.assert(two >= one)
+    Std.Test.assert(ten >= two)
+
+  ## `leiden` reuses `louvain_loop` on a refined (non-singleton) partition, so
+  ## it must re-derive the totals from that partition rather than seeding them
+  ## as singletons.
+  fn test_leiden_does_not_collapse_to_one_community() -> Unit =
+    let g = two_triangles()
+    let part = leiden(g, 10)
+    Std.Test.assert(Std.List.length(community_groups(part)) > 1)
+    Std.Test.assert(modularity(g, part) > 250)
