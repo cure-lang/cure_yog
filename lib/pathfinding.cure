@@ -228,13 +228,13 @@ mod Yog.Pathfinding
 
   ## The starting matrix: 0 on the diagonal, edge weights elsewhere.
   @total true
-  local fn initial_matrix(g: Graph, ids: List(Int)) -> Map(Int, Map(Int, Int)) = build_rows(g, ids, no_int_matrix())
+  local fn initial_matrix(g: Graph, ids: List(Int)) -> Map(Int, Map(Int, Int)) = build_rows(g, ids, ids, no_int_matrix())
 
-  ## Build one row per node.
+  ## Build one row per node (keeping `all` constant so every row sees all targets).
   @total true
-  local fn build_rows(g: Graph, ids: List(Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match ids
+  local fn build_rows(g: Graph, all: List(Int), todo: List(Int), acc: Map(Int, Map(Int, Int))) -> Map(Int, Map(Int, Int)) = match todo
     []         -> acc
-    [i | rest] -> build_rows(g, rest, Std.Map.put(acc, i, row_for(g, i, ids)))
+    [i | rest] -> build_rows(g, all, rest, Std.Map.put(acc, i, row_for(g, i, all)))
 
   ## The distance row for node `i`: 0 to itself, the edge weight to its
   ## neighbors, and nothing elsewhere.
