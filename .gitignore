@@ -1,3 +1,9 @@
-_build/
+/_build/
+/deps/
+/doc/
+/.cure/
+/Cure.lock
 *.beam
-.cure/
+*.sock
+*.tar
+erl_crash.dump

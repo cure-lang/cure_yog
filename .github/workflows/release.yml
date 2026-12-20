@@ -1,0 +1,196 @@
+name: Release
+
+# Pushing a `vX.Y.Z` tag verifies the tagged tree with the full Cure toolchain,
+# packages the Hex-compatible tarball, compiled BEAM/interface artifacts, and
+# HTML documentation with SHA-256 checksums, creates or updates the GitHub
+# Release, and publishes the Mix package + HexDocs to Hex.pm. `workflow_dispatch`
+# allows re-running against an existing tag without moving the tag.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (e.g. v0.1.0)"
+        required: true
+        type: string
+      cure_ref:
+        description: "cure-lang ref (branch, tag, or SHA) to build the compiler from"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    name: Verify, package, and publish release
+    runs-on: ubuntu-latest
+
+    env:
+      ELIXIR_VERSION: "1.20"
+      OTP_VERSION: "29"
+
+    steps:
+      - name: Resolve tag
+        id: tag
+        run: echo "name=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      # Spell the ref out as `refs/tags/...` so a branch sharing the tag name
+      # can never shadow the tagged commit.
+      - name: Checkout tagged revision
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.name }}
+          fetch-depth: 0
+
+      - name: Verify checkout matches tag
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          head="$(git rev-parse HEAD)"
+          tagged="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+          if [ "$head" != "$tagged" ]; then
+            echo "checked out $head, but tag ${TAG} points at $tagged" >&2
+            exit 1
+          fi
+
+      - name: Verify Cure.toml and mix.exs versions match tag
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          manifest_version="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cure.toml | head -n 1)"
+          mix_version="$(sed -n 's/^[[:space:]]*@version[[:space:]]*"\([^"]*\)".*/\1/p' mix.exs | head -n 1)"
+          expected="${TAG#v}"
+          if [ "$manifest_version" != "$expected" ]; then
+            echo "Cure.toml reports version '${manifest_version}', expected '${expected}' for tag ${TAG}" >&2
+            exit 1
+          fi
+          if [ "$mix_version" != "$expected" ]; then
+            echo "mix.exs reports version '${mix_version}', expected '${expected}' for tag ${TAG}" >&2
+            exit 1
+          fi
+
+      - name: Set up Cure toolchain
+        uses: cure-lang/cure-lang/.github/actions/setup-cure@main
+        with:
+          cure-ref: ${{ inputs.cure_ref || vars.CURE_REF || 'main' }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+
+      - name: Check formatting (cure fmt --check)
+        run: cure fmt --check
+
+      - name: Compile library (cure compile)
+        run: cure compile lib/
+
+      - name: Type-check proof modules (cure check)
+        run: |
+          shopt -s nullglob
+          proof_files=(proofs/*.cure)
+          if [ "${#proof_files[@]}" -eq 0 ]; then
+            echo "No proofs/*.cure files found" >&2
+            exit 1
+          fi
+          for f in "${proof_files[@]}"; do
+            cure check "$f"
+          done
+
+      - name: Verify proof certificates (cure verify --strict)
+        run: cure verify --strict
+
+      - name: Run tests and doctests (cure test --doctests)
+        run: cure test --doctests
+
+      - name: Generate documentation (cure doc)
+        run: cure doc lib/
+
+      - name: Build Hex-compatible package tarball
+        run: cure publish --dry-run --hex
+
+      - name: Package release assets
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          mkdir -p dist
+
+          cp _build/cure/publish/hex.tar "dist/yog_cure-${TAG}-hex.tar"
+
+          gen="$(tr -d '[:space:]' < _build/cure/project/ebin/current)"
+          tar -czf "dist/yog_cure-${TAG}-beam.tar.gz" \
+            -C "_build/cure/project/ebin/.cure_generations/${gen}" .
+
+          tar -czf "dist/yog_cure-${TAG}-docs.tar.gz" \
+            -C "_build/cure/doc" .
+
+          (
+            cd dist
+            sha256sum \
+              "yog_cure-${TAG}-hex.tar" \
+              "yog_cure-${TAG}-beam.tar.gz" \
+              "yog_cure-${TAG}-docs.tar.gz" \
+              > SHA256SUMS
+          )
+
+      - name: Extract changelog notes
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          version="${TAG#v}"
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$version" '
+              /^## / {
+                if (found) exit
+                line = $0
+                sub(/^##[[:space:]]+\[?/, "", line)
+                if (index(line, ver) == 1) {
+                  rest = substr(line, length(ver) + 1, 1)
+                  if (rest == "" || rest ~ /^[[:space:]\]]/) {
+                    found = 1
+                    next
+                  }
+                }
+              }
+              found { print }
+            ' CHANGELOG.md > dist/RELEASE_NOTES.md
+          else
+            : > dist/RELEASE_NOTES.md
+          fi
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: yog-cure-${{ steps.tag.outputs.name }}
+          path: |
+            dist/yog_cure-${{ steps.tag.outputs.name }}-hex.tar
+            dist/yog_cure-${{ steps.tag.outputs.name }}-beam.tar.gz
+            dist/yog_cure-${{ steps.tag.outputs.name }}-docs.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: ${{ steps.tag.outputs.name }}
+          prerelease: ${{ contains(steps.tag.outputs.name, '-') }}
+          body_path: dist/RELEASE_NOTES.md
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/yog_cure-${{ steps.tag.outputs.name }}-hex.tar
+            dist/yog_cure-${{ steps.tag.outputs.name }}-beam.tar.gz
+            dist/yog_cure-${{ steps.tag.outputs.name }}-docs.tar.gz
+            dist/SHA256SUMS
+
+      - name: Publish to Hex.pm
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.get
+          mix test
+          mix hex.publish --yes

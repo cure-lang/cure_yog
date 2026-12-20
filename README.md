@@ -2,6 +2,44 @@
 
 A Cure port of the Elixir graph algorithm library [`yog_ex`](https://github.com/code-shoily/yog_ex).
 
+This repository is a **dual-manifest Cure + Mix library**: `Cure.toml` drives the Cure CLI and proof verification (with runtime sources in `lib/` and formal proofs in `proofs/`), while `mix.exs` packages the library for Hex.pm and Elixir/Mix consumers via [`mix_cure`](https://hex.pm/packages/mix_cure).
+
+## Installing in an Elixir / Mix project
+
+Add `yog_cure` to your `mix.exs` dependencies:
+
+```elixir
+def deps do
+  [
+    {:yog_cure, "~> 0.1"}
+  ]
+end
+```
+
+By default, `mix_cure` compiles Cure sources using the standalone `cure` executable on `PATH` (or `CURE_BIN` / `$CURE_HOME/cure`). Preload the Cure standard library once when your application starts (and in `test/test_helper.exs`):
+
+```elixir
+MixCure.ensure_stdlib!()
+```
+
+Then use the `YogCure` Elixir facade:
+
+```elixir
+g =
+  YogCure.directed()
+  |> YogCure.add_node(0)
+  |> YogCure.add_node(1)
+  |> YogCure.add_node(2)
+  |> YogCure.add_edge(0, 1, 4)
+  |> YogCure.add_edge(1, 2, 3)
+  |> YogCure.add_edge(0, 2, 10)
+
+{:ok, 7} = YogCure.distance(g, 0, 2)
+[0, 1, 2] = YogCure.shortest_path(g, 0, 2)
+```
+
+All 30 Cure modules are also available directly on the BEAM under the `:"Cure.Yog.*"` namespace.
+
 ## Verification & Testing
 
 ```bash
@@ -12,6 +50,7 @@ cure verify --strict
 cure doc
 cure compile && cure bench
 cure audit trust Yog.Graph
+mix deps.get && mix test && mix docs && mix hex.build
 ```
 
 ## Module Index (30 modules)
