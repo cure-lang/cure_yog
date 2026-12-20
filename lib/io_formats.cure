@@ -673,7 +673,7 @@ mod Yog.IO.Formats
     let is_pow2: Bool = n == 2 or n == 4 or n == 8 or n == 16
     pickup
       is_pow2 and cur_v == n - 2 and pad >= k + 1 -> [0 | acc]
-      else                                        -> acc
+      else -> acc
 
   local fn s6_push_bits(val: Int, k: Int, acc: List(Int)) -> List(Int) = s6_push_bits_walk(val, k - 1, acc)
 
