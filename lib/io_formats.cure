@@ -641,7 +641,7 @@ mod Yog.IO.Formats
 
   local fn s6_encode_edges(g: Graph, j: Int, i: Int, n: Int, cur_v: Int, k: Int, acc: List(Int)) -> List(Int) = pickup
     j >= n ->
-      acc
+      s6_finalize_bits(acc, n, cur_v, k)
     i >= j ->
       s6_encode_edges(g, j + 1, 0, n, cur_v, k, acc)
     else ->
@@ -660,6 +660,20 @@ mod Yog.IO.Formats
               let acc1: List(Int) = s6_push_bits(j, k, [1 | acc])
               let acc2: List(Int) = s6_push_bits(i, k, [0 | acc1])
               s6_encode_edges(g, j, i + 1, n, j, k, acc2)
+
+  ## McKay's Sparse6 padding rule: when `n` is 2, 4, 8, or 16, vertex `n-2`
+  ## has an edge while `n-1` is isolated, and at least `k + 1` padding bits
+  ## remain, prepend a single `0`-bit before padding the rest with `1`-bits so
+  ## the decoder does not read the padding as a spurious `(n-1, n-1)` loop.
+  local fn s6_finalize_bits(acc: List(Int), n: Int, cur_v: Int, k: Int) -> List(Int) =
+    let rem_mod: Int = Std.List.length(acc) % 6
+    let pad: Int = pickup
+      rem_mod == 0 -> 0
+      else         -> 6 - rem_mod
+    let is_pow2: Bool = n == 2 or n == 4 or n == 8 or n == 16
+    pickup
+      is_pow2 and cur_v == n - 2 and pad >= k + 1 -> [0 | acc]
+      else                                        -> acc
 
   local fn s6_push_bits(val: Int, k: Int, acc: List(Int)) -> List(Int) = s6_push_bits_walk(val, k - 1, acc)
 

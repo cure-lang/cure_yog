@@ -117,6 +117,33 @@ mod Yog.IO.FormatsTest
       Error(_) ->
         Std.Test.assert(false)
 
+  fn test_sparse6_roundtrip_n4_isolated_last() -> Unit =
+    let g0 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_edge(0, 2, 1) |> add_edge(1, 2, 1)
+    match from_sparse6(to_sparse6(g0))
+      Ok(g) ->
+        Std.Test.assert_eq(node_count(g), 4)
+        Std.Test.assert_eq(edge_count(g), 4)
+      Error(_) ->
+        Std.Test.assert(false)
+
+  fn test_sparse6_roundtrip_n8_isolated_last() -> Unit =
+    let g0 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_node(5, 5) |> add_node(6, 6) |> add_node(7, 7) |> add_edge(0, 6, 1)
+    match from_sparse6(to_sparse6(g0))
+      Ok(g) ->
+        Std.Test.assert_eq(node_count(g), 8)
+        Std.Test.assert_eq(edge_count(g), 2)
+      Error(_) ->
+        Std.Test.assert(false)
+
+  fn test_sparse6_roundtrip_n16_isolated_last() -> Unit =
+    let g0 = undirected() |> add_node(0, 0) |> add_node(1, 1) |> add_node(2, 2) |> add_node(3, 3) |> add_node(4, 4) |> add_node(5, 5) |> add_node(6, 6) |> add_node(7, 7) |> add_node(8, 8) |> add_node(9, 9) |> add_node(10, 10) |> add_node(11, 11) |> add_node(12, 12) |> add_node(13, 13) |> add_node(14, 14) |> add_node(15, 15) |> add_edge(0, 14, 1) |> add_edge(1, 14, 1) |> add_edge(2, 14, 1) |> add_edge(3, 14, 1)
+    match from_sparse6(to_sparse6(g0))
+      Ok(g) ->
+        Std.Test.assert_eq(node_count(g), 16)
+        Std.Test.assert_eq(edge_count(g), 8)
+      Error(_) ->
+        Std.Test.assert(false)
+
   fn test_sparse6_invalid_error() -> Unit = match from_sparse6("not_sparse6")
     Ok(_)    -> Std.Test.assert(false)
     Error(_) -> Std.Test.assert(true)
