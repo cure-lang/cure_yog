@@ -13,7 +13,7 @@ mod Yog.PbtTest
   # -- Shrink instance for Graph ----------------------------------------------
   ## Shrink a graph by removing individual edges first, then removing nodes.
   local fn shrink_graph_edges(g: Graph, es: List(Tuple(Int, Int, Int))) -> List(Graph) = match es
-    [] -> []
+    []         -> []
     [e | rest] -> shrink_one_edge(g, e, rest)
 
   local fn shrink_one_edge(g: Graph, e: Tuple(Int, Int, Int), rest: List(Tuple(Int, Int, Int))) -> List(Graph) = match e
@@ -24,8 +24,7 @@ mod Yog.PbtTest
     [n | rest] -> [remove_node(g, n) | shrink_graph_nodes(g, rest)]
 
   implementation Shrink for Graph
-    fn shrink(g: Graph) -> List(Graph) =
-      Std.List.append(shrink_graph_edges(g, edges(g)), shrink_graph_nodes(g, node_ids(g)))
+    fn shrink(g: Graph) -> List(Graph) = Std.List.append(shrink_graph_edges(g, edges(g)), shrink_graph_nodes(g, node_ids(g)))
 
   # -- Graph & data-structure generators --------------------------------------
   local fn add_nodes_loop(i: Int, n: Int, g: Graph) -> Graph = pickup
@@ -33,8 +32,10 @@ mod Yog.PbtTest
     else   -> add_nodes_loop(i + 1, n, add_node(g, i, i))
 
   local fn add_undirected_edges(i: Int, j: Int, n: Int, p_pct: Int, max_w: Int, g: Graph) -> Graph = pickup
-    i >= n -> g
-    j >= n -> add_undirected_edges(i + 1, i + 2, n, p_pct, max_w, g)
+    i >= n ->
+      g
+    j >= n ->
+      add_undirected_edges(i + 1, i + 2, n, p_pct, max_w, g)
     else ->
       pickup
         int_in(1, 100) <= p_pct ->
@@ -43,9 +44,12 @@ mod Yog.PbtTest
           add_undirected_edges(i, j + 1, n, p_pct, max_w, g)
 
   local fn add_directed_edges(i: Int, j: Int, n: Int, p_pct: Int, max_w: Int, g: Graph) -> Graph = pickup
-    i >= n -> g
-    j >= n -> add_directed_edges(i + 1, 0, n, p_pct, max_w, g)
-    i == j -> add_directed_edges(i, j + 1, n, p_pct, max_w, g)
+    i >= n ->
+      g
+    j >= n ->
+      add_directed_edges(i + 1, 0, n, p_pct, max_w, g)
+    i == j ->
+      add_directed_edges(i, j + 1, n, p_pct, max_w, g)
     else ->
       pickup
         int_in(1, 100) <= p_pct ->
@@ -54,8 +58,10 @@ mod Yog.PbtTest
           add_directed_edges(i, j + 1, n, p_pct, max_w, g)
 
   local fn add_dag_edges(i: Int, j: Int, n: Int, p_pct: Int, max_w: Int, g: Graph) -> Graph = pickup
-    i >= n -> g
-    j >= n -> add_dag_edges(i + 1, i + 2, n, p_pct, max_w, g)
+    i >= n ->
+      g
+    j >= n ->
+      add_dag_edges(i + 1, i + 2, n, p_pct, max_w, g)
     else ->
       pickup
         int_in(1, 100) <= p_pct ->
@@ -97,72 +103,83 @@ mod Yog.PbtTest
     [q | tail] -> check_pair_le(prev, q, tail)
 
   local fn check_pair_le(a: Tuple(Int, Int), b: Tuple(Int, Int), tail: List(Tuple(Int, Int))) -> Bool = match a
-    %[ka, _] -> match b
-      %[kb, _] ->
-        pickup
-          ka <= kb -> check_sorted_rest(b, tail)
-          else     -> false
+    %[ka, _] ->
+      match b
+        %[kb, _] ->
+          pickup
+            ka <= kb -> check_sorted_rest(b, tail)
+            else     -> false
 
   local fn to_kv_pairs(xs: List(Int)) -> List(Tuple(Int, Int)) = match xs
     []         -> []
     [x | rest] -> [%[x, x] | to_kv_pairs(rest)]
 
   local fn all_edges_match(es: List(Tuple(Int, Int, Int)), g: Graph) -> Bool = match es
-    []         -> true
-    [e | rest] -> match e
-      %[u, v, w] ->
-        match edge_weight(g, u, v)
-          Some(w2) ->
-            pickup
-              w == w2 -> all_edges_match(rest, g)
-              else    -> false
-          None() -> false
+    [] ->
+      true
+    [e | rest] ->
+      match e
+        %[u, v, w] ->
+          match edge_weight(g, u, v)
+            Some(w2) ->
+              pickup
+                w == w2 -> all_edges_match(rest, g)
+                else    -> false
+            None() ->
+              false
 
   local fn index_map(order: List(Int), idx: Int, acc: Map(Int, Int)) -> Map(Int, Int) = match order
     []         -> acc
     [x | rest] -> index_map(rest, idx + 1, Std.Map.put(acc, x, idx))
 
   local fn topo_respects_edges(es: List(Tuple(Int, Int, Int)), pos: Map(Int, Int)) -> Bool = match es
-    []         -> true
-    [e | rest] -> match e
-      %[u, v, _w] ->
-        let pu = Std.Map.get_or(pos, u, -1)
-        let pv = Std.Map.get_or(pos, v, -1)
-        pickup
-          pu >= 0 and pv >= 0 and pu < pv -> topo_respects_edges(rest, pos)
-          else -> false
+    [] ->
+      true
+    [e | rest] ->
+      match e
+        %[u, v, _w] ->
+          let pu = Std.Map.get_or(pos, u, -1)
+          let pv = Std.Map.get_or(pos, v, -1)
+          pickup
+            pu >= 0 and pv >= 0 and pu < pv -> topo_respects_edges(rest, pos)
+            else                            -> false
 
   local fn is_proper_coloring(g: Graph, c: Map(Int, Int)) -> Bool = check_color_edges(edges(g), c)
 
   local fn check_color_edges(es: List(Tuple(Int, Int, Int)), c: Map(Int, Int)) -> Bool = match es
-    []         -> true
-    [e | rest] -> match e
-      %[u, v, _w] ->
-        pickup
-          u == v -> check_color_edges(rest, c)
-          Std.Map.get_or(c, u, -1) == Std.Map.get_or(c, v, -2) -> false
-          else -> check_color_edges(rest, c)
+    [] ->
+      true
+    [e | rest] ->
+      match e
+        %[u, v, _w] ->
+          pickup
+            u == v -> check_color_edges(rest, c)
+            Std.Map.get_or(c, u, -1) == Std.Map.get_or(c, v, -2) -> false
+            else -> check_color_edges(rest, c)
 
   local fn sum_component_sizes(comps: List(List(Int)), acc: Int) -> Int = match comps
     []         -> acc
     [c | rest] -> sum_component_sizes(rest, acc + Std.List.length(c))
 
   local fn distances_agree(ns: List(Int), a: Map(Int, Int), b: Map(Int, Int)) -> Bool = match ns
-    []         -> true
+    [] ->
+      true
     [n | rest] ->
       pickup
-        Std.Map.get_or(a, n, -999999) == Std.Map.get_or(b, n, -999999) ->
-          distances_agree(rest, a, b)
+        Std.Map.get_or(a, n, -999999) == Std.Map.get_or(b, n, -999999) -> distances_agree(rest, a, b)
         else -> false
 
   local fn apply_unions(xs: List(Int), n: Int, ds: DisjointSet) -> DisjointSet = match xs
-    []         -> ds
-    [a | rest] -> match rest
-      []          -> ds
-      [b | rest2] ->
-        let u = abs_mod(a, n)
-        let v = abs_mod(b, n)
-        apply_unions(rest2, n, union_sets(ds, u, v))
+    [] ->
+      ds
+    [a | rest] ->
+      match rest
+        [] ->
+          ds
+        [b | rest2] ->
+          let u = abs_mod(a, n)
+          let v = abs_mod(b, n)
+          apply_unions(rest2, n, union_sets(ds, u, v))
 
   local fn abs_mod(x: Int, n: Int) -> Int =
     let y = pickup
@@ -171,27 +188,27 @@ mod Yog.PbtTest
     y % n
 
   local fn check_ds_symmetry(i: Int, j: Int, n: Int, ds: DisjointSet) -> Bool = pickup
-    i >= n -> true
-    j >= n -> check_ds_symmetry(i + 1, 0, n, ds)
+    i >= n ->
+      true
+    j >= n ->
+      check_ds_symmetry(i + 1, 0, n, ds)
     else ->
       pickup
         same_set(ds, i, j) == same_set(ds, j, i) -> check_ds_symmetry(i, j + 1, n, ds)
-        else -> false
+        else                                     -> false
 
   local fn range_list(i: Int, n: Int) -> List(Int) = pickup
     i >= n -> []
     else   -> [i | range_list(i + 1, n)]
 
   # -- Data-structure properties ----------------------------------------------
-
   local fn check_heap_sort(xs: List(Int)) -> Bool =
     let h = from_list(to_kv_pairs(xs))
     let sorted = to_sorted_list(h)
     size(h) == Std.List.length(xs) and Std.List.length(sorted) == Std.List.length(xs) and is_non_decreasing_pairs(sorted)
 
   ## PairingHeap: draining yields a non-decreasing sequence of the same length.
-  fn prop_pairing_heap_sort_order() -> Unit =
-    assert_forall(gen_int_list, check_heap_sort, 60)
+  fn prop_pairing_heap_sort_order() -> Unit = assert_forall(gen_int_list, check_heap_sort, 60)
 
   local fn check_heap_merge(xs: List(Int)) -> Bool =
     let h1 = from_list(to_kv_pairs(xs))
@@ -200,8 +217,7 @@ mod Yog.PbtTest
     size(m) == size(h1) + size(h2)
 
   ## PairingHeap: merging two heaps preserves total size.
-  fn prop_pairing_heap_merge_size() -> Unit =
-    assert_forall(gen_int_list, check_heap_merge, 50)
+  fn prop_pairing_heap_merge_size() -> Unit = assert_forall(gen_int_list, check_heap_merge, 50)
 
   local fn check_disjoint_set(xs: List(Int)) -> Bool =
     let n = 8
@@ -209,60 +225,50 @@ mod Yog.PbtTest
     element_count(ds) == n and count_sets(ds) == Std.List.length(to_sets(ds)) and count_sets(ds) >= 1 and count_sets(ds) <= n and check_ds_symmetry(0, 0, n, ds)
 
   ## DisjointSet: union-find maintains symmetry and partition count consistency.
-  fn prop_disjoint_set_invariants() -> Unit =
-    assert_forall(gen_int_list, check_disjoint_set, 50)
+  fn prop_disjoint_set_invariants() -> Unit = assert_forall(gen_int_list, check_disjoint_set, 50)
 
   # -- Core graph & algebraic properties --------------------------------------
-
   local fn check_transpose(g: Graph) -> Bool =
     let g2 = transpose(transpose(g))
     node_count(g2) == node_count(g) and edge_count(g2) == edge_count(g) and all_edges_match(edges(g), g2)
 
   ## Transpose is an involution on directed graphs.
-  fn prop_transpose_involution() -> Unit =
-    assert_forall_sized_prop(gen_directed, check_transpose, 50, 8)
+  fn prop_transpose_involution() -> Unit = assert_forall_sized_prop(gen_directed, check_transpose, 50, 8)
 
   local fn check_complement(g: Graph) -> Bool =
     let g2 = complement(complement(g))
     node_count(g2) == node_count(g) and edge_count(g2) == edge_count(g)
 
   ## Complement is an involution on simple undirected graphs.
-  fn prop_complement_involution() -> Unit =
-    assert_forall_sized_prop(gen_undirected, check_complement, 40, 8)
+  fn prop_complement_involution() -> Unit = assert_forall_sized_prop(gen_undirected, check_complement, 40, 8)
 
-  local fn check_handshaking(g: Graph) -> Bool =
-    edge_count(g) % 2 == 0
+  local fn check_handshaking(g: Graph) -> Bool = edge_count(g) % 2 == 0
 
   ## Undirected graphs always have an even directed-edge count (handshaking lemma).
-  fn prop_undirected_handshaking() -> Unit =
-    assert_forall_sized_prop(gen_undirected, check_handshaking, 50, 9)
+  fn prop_undirected_handshaking() -> Unit = assert_forall_sized_prop(gen_undirected, check_handshaking, 50, 9)
 
-  local fn check_bfs_dfs(g: Graph) -> Bool =
-    Std.List.length(bfs(g, 0)) == Std.List.length(dfs(g, 0))
+  local fn check_bfs_dfs(g: Graph) -> Bool = Std.List.length(bfs(g, 0)) == Std.List.length(dfs(g, 0))
 
   ## BFS and DFS from the same root visit the exact same number of reachable nodes.
-  fn prop_bfs_dfs_same_reachable_count() -> Unit =
-    assert_forall_sized_prop(gen_directed, check_bfs_dfs, 50, 9)
+  fn prop_bfs_dfs_same_reachable_count() -> Unit = assert_forall_sized_prop(gen_directed, check_bfs_dfs, 50, 9)
 
   # -- DAG & topological sort -------------------------------------------------
-
-  local fn check_dag_topo(g: Graph) -> Bool =
-    pickup
-      acyclic(g) ->
-        match topological_sort(g)
-          None() -> false
-          Some(order) ->
-            let empty_pos: Map(Int, Int) = Std.Map.new()
-            let pos = index_map(order, 0, empty_pos)
-            Std.List.length(order) == node_count(g) and topo_respects_edges(edges(g), pos)
-      else -> false
+  local fn check_dag_topo(g: Graph) -> Bool = pickup
+    acyclic(g) ->
+      match topological_sort(g)
+        None() ->
+          false
+        Some(order) ->
+          let empty_pos: Map(Int, Int) = Std.Map.new()
+          let pos = index_map(order, 0, empty_pos)
+          Std.List.length(order) == node_count(g) and topo_respects_edges(edges(g), pos)
+    else ->
+      false
 
   ## Every generated DAG is acyclic and its topological sort orders every edge u -> v.
-  fn prop_dag_topological_sort_valid() -> Unit =
-    assert_forall_sized_prop(gen_dag, check_dag_topo, 50, 9)
+  fn prop_dag_topological_sort_valid() -> Unit = assert_forall_sized_prop(gen_dag, check_dag_topo, 50, 9)
 
   # -- Differential / cross-algorithm agreement properties --------------------
-
   local fn check_mst_trio(g: Graph) -> Bool =
     let k = kruskal(g)
     let p = prim(g)
@@ -270,8 +276,7 @@ mod Yog.PbtTest
     k.total_weight == p.total_weight and p.total_weight == b.total_weight and Std.List.length(k.edges) == Std.List.length(p.edges) and Std.List.length(p.edges) == Std.List.length(b.edges)
 
   ## Kruskal, Prim, and Boruvka agree on MST total weight and edge count.
-  fn prop_mst_trio_agreement() -> Unit =
-    assert_forall_sized_prop(gen_undirected, check_mst_trio, 40, 8)
+  fn prop_mst_trio_agreement() -> Unit = assert_forall_sized_prop(gen_undirected, check_mst_trio, 40, 8)
 
   local fn check_max_flow_quartet(g: Graph) -> Bool =
     let sink = node_count(g) - 1
@@ -282,8 +287,7 @@ mod Yog.PbtTest
     ek == dn and dn == pr and pr == mc
 
   ## Edmonds-Karp, Dinic, Push-Relabel, and Min-Cut agree on random flow networks.
-  fn prop_max_flow_quartet_and_min_cut_agree() -> Unit =
-    assert_forall_sized_prop(gen_flow_network, check_max_flow_quartet, 30, 6)
+  fn prop_max_flow_quartet_and_min_cut_agree() -> Unit = assert_forall_sized_prop(gen_flow_network, check_max_flow_quartet, 30, 6)
 
   local fn check_shortest_paths_trio(g: Graph) -> Bool =
     let fw = floyd_warshall(g)
@@ -291,14 +295,14 @@ mod Yog.PbtTest
     let ns = node_ids(g)
     let f0: Map(Int, Int) = Std.Map.get_or(fw, 0, Std.Map.new())
     match johnson(g)
-      None() -> false
+      None() ->
+        false
       Some(jm) ->
         let j0: Map(Int, Int) = Std.Map.get_or(jm, 0, Std.Map.new())
         distances_agree(ns, f0, dj) and distances_agree(ns, j0, dj)
 
   ## Floyd-Warshall, Johnson, and Dijkstra agree on all distances from node 0.
-  fn prop_shortest_paths_trio_agree() -> Unit =
-    assert_forall_sized_prop(gen_directed, check_shortest_paths_trio, 30, 7)
+  fn prop_shortest_paths_trio_agree() -> Unit = assert_forall_sized_prop(gen_directed, check_shortest_paths_trio, 30, 7)
 
   local fn check_scc_agreement(g: Graph) -> Bool =
     let ts = scc(g)
@@ -306,15 +310,12 @@ mod Yog.PbtTest
     Std.List.length(ts) == Std.List.length(ks) and sum_component_sizes(ts, 0) == node_count(g) and sum_component_sizes(ks, 0) == node_count(g)
 
   ## Tarjan and Kosaraju produce the same number of SCCs covering all nodes.
-  fn prop_scc_tarjan_kosaraju_agree() -> Unit =
-    assert_forall_sized_prop(gen_directed, check_scc_agreement, 40, 8)
+  fn prop_scc_tarjan_kosaraju_agree() -> Unit = assert_forall_sized_prop(gen_directed, check_scc_agreement, 40, 8)
 
-  local fn check_colorings(g: Graph) -> Bool =
-    is_proper_coloring(g, greedy_coloring(g)) and is_proper_coloring(g, welsh_powell_coloring(g)) and is_proper_coloring(g, dsatur_coloring(g))
+  local fn check_colorings(g: Graph) -> Bool = is_proper_coloring(g, greedy_coloring(g)) and is_proper_coloring(g, welsh_powell_coloring(g)) and is_proper_coloring(g, dsatur_coloring(g))
 
   ## Greedy, Welsh-Powell, and DSATUR always produce proper vertex colorings.
-  fn prop_colorings_are_proper() -> Unit =
-    assert_forall_sized_prop(gen_undirected, check_colorings, 40, 8)
+  fn prop_colorings_are_proper() -> Unit = assert_forall_sized_prop(gen_undirected, check_colorings, 40, 8)
 
   local fn check_io_roundtrip(g: Graph) -> Bool =
     let ok_g6 = match from_graph6(to_graph6(g))
@@ -329,5 +330,4 @@ mod Yog.PbtTest
     ok_g6 and ok_s6 and ok_js
 
   ## Graph6, Sparse6, and JSON round-trip node_count and edge_count on undirected graphs.
-  fn prop_undirected_io_roundtrip() -> Unit =
-    assert_forall_sized_prop(gen_undirected, check_io_roundtrip, 30, 8)
+  fn prop_undirected_io_roundtrip() -> Unit = assert_forall_sized_prop(gen_undirected, check_io_roundtrip, 30, 8)
